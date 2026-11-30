@@ -4948,6 +4948,21 @@ const EDITABLE = [
   ['APP_NOTICE', 'رسالة أعلى التطبيق', false],
   ['APP_NOTICE_COLOR', 'لون الرسالة', false],
   ['APP_NOTICE_MOVING', 'رسالة متحركة', false],
+  ['POPUP_ENABLED', 'نافذة منبثقة: تفعيل', false],
+  ['POPUP_TITLE', 'نافذة منبثقة: العنوان', false],
+  ['POPUP_BODY', 'نافذة منبثقة: النص', false],
+  ['POPUP_IMAGE', 'نافذة منبثقة: رابط الصورة', false],
+  ['POPUP_BUTTON', 'نافذة منبثقة: نص الزر', false],
+  ['POPUP_LINK', 'نافذة منبثقة: وجهة الزر', false],
+  ['POPUP_VERSION', 'نافذة منبثقة: رقم الإظهار', false],
+  ['POPUP_ENDS', 'نافذة منبثقة: آخر موعد', false],
+  ['OFFERS_ENABLED', 'قسم العروض: تفعيل', false],
+  ['OFFERS_TITLE', 'قسم العروض: العنوان', false],
+  ['OFFERS_SUBTITLE', 'قسم العروض: سطر تحت العنوان', false],
+  ['OFFERS_COLOR', 'قسم العروض: اللون', false],
+  ['OFFERS_ITEMS', 'قسم العروض: البطاقات', false],
+  ['OFFERS_COLLECTION', 'قسم العروض: قسم المنتجات', false],
+  ['OFFERS_ENDS', 'قسم العروض: ينتهي بتاريخ', false],
   ['FEATURE_AI', 'المساعد', false],
   ['FEATURE_AI_NUDGE', 'فقاعة المساعد', false],
   ['FEATURE_SMART_HINTS', 'تلميحات المنتج', false],
@@ -5295,6 +5310,68 @@ const FEATURES = [
 ];
 const ordersPaused = () => bool('ORDERS_PAUSED', false);
 const PAUSED_MSG = () => env('ORDERS_PAUSED_MESSAGE', '') || 'استقبال الطلبات متوقف مؤقتاً، نرجع قريباً. للاستفسار تواصل ويانا.';
+// ----------------------------------------- popup + offers (from admin) ---
+// Targets the app already understands: product handle, "c:<collection>",
+// or "u:https://...". Anything else is dropped (never trust hand-edited env).
+const OFFER_TARGET_RE = /^(?:c:[A-Za-z0-9_-]{1,100}|u:https:\/\/[^\s|~]{4,300}|[A-Za-z0-9_-]{1,100})$/;
+const HTTPS_URL_RE = /^https:\/\/[^\s|~]{4,400}$/;
+const HANDLE_RE = /^[A-Za-z0-9_-]{1,100}$/;
+const MAX_OFFER_ITEMS = 12;
+// Rows split by newline or "|"; fields by "~": target ~ title ~ image.
+function parseOfferItems(raw) {
+  return String(raw || '')
+    .split(/\r?\n|\|/)
+    .map((r) => r.trim())
+    .filter(Boolean)
+    .map((row) => {
+      const [target = '', title = '', image = ''] = row.split('~').map((x) => x.trim());
+      return { target, title: title.slice(0, 60), image };
+    });
+}
+const validOfferItem = (it) => OFFER_TARGET_RE.test(it.target) && (!it.image || HTTPS_URL_RE.test(it.image));
+// "2026-11-30 23:59" (Iraq time, UTC+3). Returns epoch ms or 0 when empty/invalid.
+function endsAtMs(raw) {
+  const m = /^(\d{4}-\d{2}-\d{2})(?:[ T](\d{2}:\d{2}))?$/.exec(String(raw || '').trim());
+  if (!m) return 0;
+  const t = Date.parse(`${m[1]}T${m[2] || '23:59'}:00+03:00`);
+  return Number.isFinite(t) ? t : 0;
+}
+function buildPopup() {
+  if (!bool('POPUP_ENABLED', false)) return null;
+  const ends = endsAtMs(env('POPUP_ENDS'));
+  if (ends && Date.now() > ends) return null;
+  const title = env('POPUP_TITLE').slice(0, 120);
+  const body = env('POPUP_BODY').slice(0, 600);
+  const image = HTTPS_URL_RE.test(env('POPUP_IMAGE')) ? env('POPUP_IMAGE') : '';
+  if (!title && !body && !image) return null;
+  const link = OFFER_TARGET_RE.test(env('POPUP_LINK')) ? env('POPUP_LINK') : '';
+  const button = env('POPUP_BUTTON').slice(0, 30);
+  // Same content + same number = same popup: each person sees it once.
+  const id = crypto
+    .createHash('sha1')
+    .update([title, body, image, button, link, env('POPUP_VERSION')].join('\u0001'))
+    .digest('hex')
+    .slice(0, 12);
+  return { id, title, body, image, button, link };
+}
+function buildOffers() {
+  if (!bool('OFFERS_ENABLED', false)) return null;
+  const ends = endsAtMs(env('OFFERS_ENDS'));
+  if (ends && Date.now() > ends) return null;
+  const items = parseOfferItems(env('OFFERS_ITEMS')).filter(validOfferItem).slice(0, MAX_OFFER_ITEMS);
+  const collection = HANDLE_RE.test(env('OFFERS_COLLECTION')) ? env('OFFERS_COLLECTION') : '';
+  if (!items.length && !collection) return null;
+  const c = env('OFFERS_COLOR', 'ذهبي').toLowerCase();
+  const color = /حمر|red/.test(c) ? 'red' : /خضر|green/.test(c) ? 'green' : 'gold';
+  return {
+    title: env('OFFERS_TITLE', 'العروض').slice(0, 60),
+    subtitle: env('OFFERS_SUBTITLE').slice(0, 120),
+    color,
+    collection,
+    items,
+    endsAt: ends || 0,
+  };
+}
 function appFlags() {
   const f = {};
   for (const [k, id] of FEATURES) f[id] = bool(k, true);
@@ -5305,6 +5382,10 @@ function appFlags() {
   f.noticeColor = /ذهب|gold/.test(c) ? 'gold' : /خضر|green/.test(c) ? 'green' : 'red';
   f.noticeMoving = bool('APP_NOTICE_MOVING', true);
   f.pin = bool('PIN_ENABLED', true);
+  const popup = buildPopup();
+  if (popup) f.popup = popup;
+  const offers = buildOffers();
+  if (offers) f.offers = offers;
   return f;
 }
 function assertOrdersOpen() {
@@ -5466,6 +5547,10 @@ const ADMIN_GROUPS = [
   { id: 'features', title: 'مفاتيح التشغيل والطوارئ', icon: '🎛️',
     test: (k) => k.startsWith('FEATURE_') || /^(ORDERS_PAUSED|ORDERS_PAUSED_MESSAGE|APP_NOTICE|APP_NOTICE_COLOR|APP_NOTICE_MOVING|PIN_ENABLED)$/.test(k),
     note: 'تطفي أو تشغّل أي ميزة بالتطبيق لكل الزبائن خلال ثوانٍ، بدون تحديث. «إيقاف الطلبات» للطوارئ فقط: التطبيق يبقى يشتغل بس ما يقبل طلب جديد.' },
+  { id: 'popup', title: 'نافذة منبثقة للزبائن', icon: '🪟', test: (k) => k.startsWith('POPUP_'),
+    note: 'تطلع للزبون مرة واحدة فقط عند فتح التطبيق، بدون تحديث. فعّلها واكتب العنوان والنص واحفظ. لو تريد تعيدها لنفس الزبائن غيّر «رقم الإظهار». لا تنسَ تطفيها بعد ما تنتهي.' },
+  { id: 'offers', title: 'قسم العروض بالرئيسية', icon: '🔥', test: (k) => k.startsWith('OFFERS_'),
+    note: 'قسم مخفي لحد ما تفعّله (مثل بلاك فرايدي). أضف بطاقات و/أو اربطه بقسم منتجات من متجرك، فعّله وهو يظهر للكل بدون تحديث. عطّله وهو يختفي. تقدر تحدد تاريخ ينتهي فيه ويختفي لحاله.' },
   { id: 'owner', title: 'تقارير صاحب المتجر', icon: '📊', test: (k) => /^(OWNER_|REPORT_|STOCK_)/.test(k),
     note: 'الإشعارات توصل لتطبيق جي فاير على جوالك، فلازم تكون مسجّل دخول بالتطبيق بنفس الرقم.' },
   { id: 'loyalty', title: 'النقاط والدعوة', icon: '⭐', test: (k) => k.startsWith('LOYALTY_') },
@@ -5510,6 +5595,21 @@ const ADMIN_META = {
   APP_NOTICE: ['📢 رسالة تظهر أعلى التطبيق', 'مثل: التوصيل متأخر يومين بسبب العطلة. اكتب - وحفظ حتى تمسحها'],
   APP_NOTICE_COLOR: ['🎨 لون الرسالة', 'اكتب: أحمر أو ذهبي أو أخضر'],
   APP_NOTICE_MOVING: ['🏃 الرسالة متحركة', 'مفعّل = النص يتحرك مثل شريط الأخبار'],
+  POPUP_ENABLED: ['🪟 تفعيل النافذة المنبثقة', 'مطفية = ما تطلع لأحد. مفعّلة = تطلع مرة واحدة لكل زبون'],
+  POPUP_TITLE: ['العنوان', 'مثل: عروض بلاك فرايدي بدأت 🔥'],
+  POPUP_BODY: ['النص', 'سطرين أو ثلاثة. اتركه فارغ لو تكتفي بالصورة'],
+  POPUP_IMAGE: ['🖼️ رابط الصورة (اختياري)', 'رابط https لصورة (ارفعها بملفات متجرك). الأفضل صورة عرضية 16:9'],
+  POPUP_BUTTON: ['نص الزر (اختياري)', 'مثل: تسوّق الآن. فارغ = زر «حسناً» فقط'],
+  POPUP_LINK: ['وجهة الزر (اختياري)', 'اسم منتج (handle)، أو c:اسم-القسم، أو u:https://رابط. فارغ = الزر يغلق النافذة فقط'],
+  POPUP_VERSION: ['رقم الإظهار (اختياري)', 'غيّر الرقم (مثلاً 2) لتعيد نفس النافذة لمن شافها'],
+  POPUP_ENDS: ['آخر موعد لظهورها (اختياري)', 'بالصيغة 2026-11-30 23:59 بتوقيت العراق. بعده ما تطلع لأحد'],
+  OFFERS_ENABLED: ['🔥 إظهار قسم العروض', 'مطفي = القسم مخفي تماماً. فعّله لما تجهّز العناصر'],
+  OFFERS_TITLE: ['عنوان القسم', 'مثل: عروض بلاك فرايدي 🔥'],
+  OFFERS_SUBTITLE: ['سطر تحت العنوان (اختياري)', 'مثل: خصومات تصل 40٪ لفترة محدودة'],
+  OFFERS_COLOR: ['🎨 لون القسم', 'اكتب: ذهبي أو أحمر أو أخضر'],
+  OFFERS_ITEMS: ['🧩 البطاقات (اختياري)', 'كل سطر بطاقة: الوجهة ~ العنوان ~ رابط الصورة. الوجهة = اسم منتج، أو c:اسم-القسم، أو u:https://رابط. مثال: c:black-friday~هواتف بلاك فرايدي~https://...jpg'],
+  OFFERS_COLLECTION: ['🛍️ قسم المنتجات (اختياري)', 'اسم قسم من متجرك (handle) يعرض منتجاته تحت البطاقات. مثل: black-friday. أضف/احذف المنتجات من Shopify وتتحدث لحالها'],
+  OFFERS_ENDS: ['⏳ ينتهي بتاريخ (اختياري)', 'بالصيغة 2026-11-30 23:59 بتوقيت العراق. بعده يختفي القسم لحاله ويظهر العدّاد قبله'],
   PIN_ENABLED: ['🔒 حماية الاتصال (SSL Pinning)', 'خليه مفعّل. طوارئ: إذا التطبيق كله ما يتصل بالسيرفر، ارفع على GitHub ملف pin.txt بداخله كلمة off'],
   OWNER_PHONES: ['📱 رقم صاحب المتجر', 'رقمك المسجّل بتطبيق جي فاير (تقدر تكتب أكثر من رقم بينهم فاصلة)'],
   REPORT_ENABLED: ['📊 ملخص يومي بإشعار', 'عدد الطلبات والمبيعات وأكثر منتج انطلب'],
@@ -5600,6 +5700,9 @@ function adminDefaults() {
     PIN_ENABLED: 'true',
     APP_NOTICE_COLOR: 'أحمر',
     APP_NOTICE_MOVING: 'true',
+    POPUP_ENABLED: 'false',
+    OFFERS_ENABLED: 'false',
+    OFFERS_COLOR: 'ذهبي',
     REPORT_ENABLED: 'true',
     REPORT_HOUR: '23',
     STOCK_ALERT_ENABLED: 'true',
@@ -5634,7 +5737,7 @@ function adminFields() {
     const meta = ADMIN_META[k] || [label.replace(/^النقاط: /, ''), ''];
     const cur = process.env[k] || '';
     const type = k === 'FIREBASE_SERVICE_ACCOUNT' ? 'file' : /_ENABLED$|^TIER_VIP_FREE_DELIVERY$|^FEATURE_|^ORDERS_PAUSED$|^APP_NOTICE_MOVING$/.test(k) ? 'bool' : 'text';
-    return {
+    const row = {
       key: k,
       group: g ? g.id : 'app',
       label: meta[0],
@@ -5646,9 +5749,12 @@ function adminFields() {
       set: Boolean(cur),
       type,
       value: secret || type === 'file' ? '' : type === 'bool' ? (cur ? String(/^(1|true|yes|on)$/i.test(cur)) : defaults[k] || 'true') : cur || defaults[k] || '',
-      multiline: /_BODY$|^MSG_SUCCESS|^APP_UPDATE_MESSAGE$|^WHEEL_PRIZES$|^APP_NOTICE$|^ORDERS_PAUSED_MESSAGE$/.test(k),
-      ltr: /URL|KEY|TOKEN|ID|HOST|VERSION|_FEE$|_PHONE|_CODE|NAMESPACE|BRANDS|RATE|CURRENCY|PLANS/.test(k),
+      multiline: /_BODY$|^MSG_SUCCESS|^APP_UPDATE_MESSAGE$|^WHEEL_PRIZES$|^APP_NOTICE$|^ORDERS_PAUSED_MESSAGE$|^OFFERS_ITEMS$/.test(k),
+      ltr: /URL|KEY|TOKEN|ID|HOST|VERSION|_FEE$|_PHONE|_CODE|NAMESPACE|BRANDS|RATE|CURRENCY|PLANS|^POPUP_(IMAGE|LINK|ENDS)$|^OFFERS_(COLLECTION|ENDS)$/.test(k),
     };
+    // Offer cards are stored on one line (rows joined by "|"); show one per line.
+    if (k === 'OFFERS_ITEMS' && typeof row.value === 'string') row.value = row.value.replace(/\|/g, '\n');
+    return row;
   });
 }
 
@@ -6234,6 +6340,26 @@ async function handleAdmin(req, res, p, url) {
           throw new AppError(400, 'صيغة الجوائز: كل سطر الاسم:النقاط:النسبة، مثل 10 نقاط:10:8');
         }
         v = rows.map((x) => x.replace(/%$/, '')).join('|');
+      }
+      if (k === 'OFFERS_ITEMS' && v !== '-') {
+        const items = parseOfferItems(v);
+        if (items.length > MAX_OFFER_ITEMS) throw new AppError(400, `أقصى عدد بطاقات ${MAX_OFFER_ITEMS}`);
+        if (items.some((it) => !validOfferItem(it))) {
+          throw new AppError(400, 'صيغة البطاقات: كل سطر الوجهة ~ العنوان ~ رابط الصورة (https). الوجهة: اسم منتج أو c:اسم-القسم أو u:https://رابط');
+        }
+        v = items.map((it) => [it.target, it.title, it.image].join('~').replace(/~+$/, '')).join('|');
+      }
+      if (k === 'POPUP_LINK' && v !== '-' && !OFFER_TARGET_RE.test(v)) {
+        throw new AppError(400, 'وجهة الزر: اسم منتج أو c:اسم-القسم أو u:https://رابط');
+      }
+      if ((k === 'POPUP_IMAGE') && v !== '-' && !HTTPS_URL_RE.test(v)) {
+        throw new AppError(400, 'رابط الصورة لازم يبدأ بـ https://');
+      }
+      if (k === 'OFFERS_COLLECTION' && v !== '-' && !HANDLE_RE.test(v)) {
+        throw new AppError(400, 'اسم القسم (handle) حروف إنجليزية وأرقام وشرطة فقط، مثل black-friday');
+      }
+      if ((k === 'POPUP_ENDS' || k === 'OFFERS_ENDS') && v !== '-' && !endsAtMs(v)) {
+        throw new AppError(400, 'الموعد بالصيغة 2026-11-30 23:59');
       }
       if (k === 'FIREBASE_SERVICE_ACCOUNT' && v !== '-') {
         try {
@@ -6982,4 +7108,4 @@ if (require.main === module) {
 
 module.exports = {
   s3Sign, webhookValid, s3Request,
-  appFlags, dailySummary, waseetInfo, orderStep, orderStage, updateUrlFor, waseetTimeline, noteWaseet, checkLowStock, checkOwnerReport, summaryMessage, stockMessage, runBackup, restoreFromShopify, pruneState, recordCrash, checkAbandoned, checkWheelPush, _state: () => state, handleWatch, versionLess, server, normalizePhone, validateOrder, parseFees, CFG, signSession, parseSocialLinks, referralCode, customerFromCode, setEntry, ledgerBalance };
+  appFlags, adminFields, dailySummary, waseetInfo, orderStep, orderStage, updateUrlFor, waseetTimeline, noteWaseet, checkLowStock, checkOwnerReport, summaryMessage, stockMessage, runBackup, restoreFromShopify, pruneState, recordCrash, checkAbandoned, checkWheelPush, _state: () => state, handleWatch, versionLess, server, normalizePhone, validateOrder, parseFees, CFG, signSession, parseSocialLinks, referralCode, customerFromCode, setEntry, ledgerBalance };
