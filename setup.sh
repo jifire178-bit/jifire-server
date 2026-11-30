@@ -50,15 +50,15 @@ done
 # server.js: download beside the running copy, check it, keep the old one.
 # A broken or half-downloaded file never replaces a working server.
 NEW_CODE=0
-if curl -fsSL "$REPO_RAW/server.js" -o "$APP_DIR/server.js.new" && node --check "$APP_DIR/server.js.new" 2>/dev/null; then
-  if [ -f "$APP_DIR/server.js" ] && ! cmp -s "$APP_DIR/server.js" "$APP_DIR/server.js.new"; then
+if curl -fsSL "$REPO_RAW/server.js" -o "$APP_DIR/server.new.js" && node --check "$APP_DIR/server.new.js" 2>/dev/null; then
+  if [ -f "$APP_DIR/server.js" ] && ! cmp -s "$APP_DIR/server.js" "$APP_DIR/server.new.js"; then
     cp -p "$APP_DIR/server.js" "$APP_DIR/server.js.prev"
     NEW_CODE=1
   fi
-  mv -f "$APP_DIR/server.js.new" "$APP_DIR/server.js"
+  mv -f "$APP_DIR/server.new.js" "$APP_DIR/server.js"
   echo "server.js sha256: $(sha256sum "$APP_DIR/server.js" | cut -c1-16)…"
 else
-  rm -f "$APP_DIR/server.js.new"
+  rm -f "$APP_DIR/server.new.js"
   [ -f "$APP_DIR/server.js" ] || { echo "Could not download server.js"; exit 1; }
   echo "New server.js missing or broken: the current one is kept."
 fi
@@ -91,6 +91,28 @@ chown -R jifire:jifire "$APP_DIR"
 chmod 600 "$APP_DIR/.env"
 
 say "5/6 Creating services"
+# Auto-update: every (re)start first tries to fetch the latest server.js from
+# the repo. The new file replaces the old one only if it downloads fully and
+# passes `node --check`; otherwise the current version keeps running.
+cat > /usr/local/bin/jifire-update.sh <<UPD
+#!/bin/bash
+APP=$APP_DIR
+RAW=$REPO_RAW
+T=\$(mktemp /tmp/jf-server.XXXXXX.js) || exit 0
+if curl -fsSL -m 25 "\$RAW/server.js" -o "\$T" && [ -s "\$T" ] && /usr/local/bin/node --check "\$T" 2>/dev/null; then
+  if ! cmp -s "\$T" "\$APP/server.js"; then
+    cp -p "\$APP/server.js" "\$APP/server.js.prev" 2>/dev/null
+    install -o jifire -g jifire -m 644 "\$T" "\$APP/server.js"
+    echo "jifire-update: new server.js installed"
+  fi
+else
+  echo "jifire-update: kept the current server.js"
+fi
+rm -f "\$T"
+exit 0
+UPD
+chmod 755 /usr/local/bin/jifire-update.sh
+
 cat > /etc/systemd/system/jifire-orders.service <<EOF
 [Unit]
 Description=Ji Fire order server
@@ -98,6 +120,7 @@ After=network-online.target
 [Service]
 User=jifire
 WorkingDirectory=$APP_DIR
+ExecStartPre=-+/usr/local/bin/jifire-update.sh
 ExecStart=/usr/local/bin/node $APP_DIR/server.js
 Restart=always
 RestartSec=3
