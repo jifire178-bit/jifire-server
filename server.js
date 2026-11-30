@@ -53,7 +53,8 @@ const APP_RELEASE = '3.9.19';
 const CFG = {
   // Forced update: app versions below APP_MIN_VERSION are blocked with a link.
   app: {
-    release: APP_RELEASE,
+    // Editable from the admin page ("آخر إصدار صادر"); the constant is the fallback.
+    release: /^\d+\.\d+\.\d+$/.test(env('APP_RELEASE')) ? env('APP_RELEASE') : APP_RELEASE,
     forceLatest: bool('APP_FORCE_LATEST', true),
     minVersion: env('APP_MIN_VERSION'),
     latestVersion: env('APP_LATEST_VERSION'),
@@ -4912,6 +4913,7 @@ const EDITABLE = [
   ['MSG_RECEIVED_BODY', 'إشعار استلام الطلب: النص', false],
   ['MSG_SHIPPED_TITLE', 'إشعار خروج الطلب للتوصيل: العنوان ({order} = رقم الطلب)', false],
   ['MSG_SHIPPED_BODY', 'إشعار خروج الطلب للتوصيل: النص ({order} = رقم الطلب)', false],
+  ['APP_RELEASE', 'آخر إصدار صادر من التطبيق (مثال 4.0.0)', false],
   ['APP_FORCE_LATEST', 'إجبار أحدث نسخة تلقائياً (true/false)', false],
   ['APP_MIN_VERSION', 'تحديث إجباري: أقل نسخة مسموحة من التطبيق (مثال 3.6.2) — الأقدم منها تُمنع وتظهر لها شاشة التحديث', false],
   ['APP_LATEST_VERSION', 'أحدث نسخة (اختياري): تظهر رسالة «تحديث جديد متوفر» بدون منع', false],
@@ -5667,6 +5669,7 @@ const ADMIN_GROUPS = [
 
 // Friendly label + hint per setting (falls back to the EDITABLE label).
 const ADMIN_META = {
+  APP_RELEASE: ['آخر إصدار صادر', 'غيّره إلى 4.0.0 فقط بعد نشر v4 فعلياً. مع «إجبار أحدث نسخة» مفعّل، الأقدم منه تُمنع'],
   APP_FORCE_LATEST: ['إجبار أحدث نسخة تلقائياً', 'مفعّل = فقط آخر نسخة صادرة تعمل، وتتحدث مع كل إصدار جديد'],
   APP_MIN_VERSION: ['أقل نسخة مسموحة (يدوي)', 'مثال 3.6.5 — الأقدم منها تظهر لها شاشة «تحديث مطلوب». فارغ = بدون إجبار'],
   APP_LATEST_VERSION: ['أحدث نسخة (تذكير بدون منع)', 'تظهر رسالة «تحديث جديد متوفر» مرة باليوم'],
