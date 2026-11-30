@@ -2860,6 +2860,92 @@ function assetLinks() {
 }
 
 // iPhone universal links (shared product links open the app). APP_IOS_ID = TEAMID.com.fayez.mobile
+// ---- Public legal pages (Google Play / App Store need a reachable policy URL) ----
+const LEGAL_CSS = 'body{margin:0;background:#fff;color:#1d1d1f;font:16px/1.75 system-ui,-apple-system,"Segoe UI",Tahoma,Arial,sans-serif}main{max-width:780px;margin:auto;padding:24px 18px 64px}h1{font-size:26px;margin:.2em 0}h2{font-size:19px;margin:1.6em 0 .4em}p,li{color:#333}ul{padding-inline-start:22px}.mu{color:#777;font-size:14px}hr{border:0;border-top:1px solid #e5e5e5;margin:40px 0}section[dir=ltr]{text-align:left}a{color:#8a6100}.box{background:#faf6ea;border:1px solid #eadfbd;border-radius:12px;padding:14px 16px}';
+const legalPage = (title, body) =>
+  `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title><style>${LEGAL_CSS}</style></head><body><main>${body}</main></body></html>`;
+
+const PRIVACY_HTML = legalPage('سياسة الخصوصية — جي فاير للموبايل | Privacy Policy', `
+<h1>سياسة الخصوصية</h1>
+<p class="mu">تطبيق «جي فاير للموبايل» (com.fayez.mobile) وموقع jifirephone.com — آخر تحديث: 1 ديسمبر 2026</p>
+<p>يشغّل التطبيق والموقع «جي فاير للموبايل»، وهو الاسم التجاري لشركة «تقنية الهواتف لتجارة الأجهزة النقالة والإلكترونيات محدودة المسؤولية» في العراق (يُشار إليها بـ«نحن»). توضح هذه السياسة البيانات التي نجمعها، ولماذا، ومع من نشاركها، وكيف تحذفها.</p>
+<h2>1. البيانات التي نجمعها</h2>
+<ul>
+<li><b>بيانات الحساب:</b> رقم الهاتف (لتسجيل الدخول برمز تحقق عبر SMS أو واتساب)، والاسم إن أدخلته.</li>
+<li><b>بيانات الطلب والتوصيل:</b> الاسم، رقم الهاتف، المحافظة والمنطقة والعنوان، المنتجات، المبالغ، طريقة الدفع، وحالة الطلب.</li>
+<li><b>نقاط الولاء والدعوات:</b> رصيد النقاط، المستوى، نتائج «لفة الحظ»، وكود الدعوة والطلبات المرتبطة به.</li>
+<li><b>طلبات التقسيط (اختياري):</b> عند اختيارك التقسيط عبر شريكنا «أقساطي» قد نطلب صور مستمسكات (مثل الهوية). تُستخدم فقط لمعالجة طلب التقسيط وتُحذف بعد انتهاء الحاجة إليها.</li>
+<li><b>الإشعارات:</b> معرّف إشعارات الجهاز (Firebase Cloud Messaging token) لإرسال حالة طلبك والعروض إن وافقت.</li>
+<li><b>بيانات تقنية:</b> نوع الجهاز، نسخة التطبيق، ونظام التشغيل، وتقارير الأعطال (نص الخطأ)، وعنوان IP لحماية الخدمة من الإساءة.</li>
+<li><b>المساعد الذكي (اختياري):</b> نص الأسئلة التي تكتبها للمساعد.</li>
+</ul>
+<p><b>لا نجمع:</b> موقعك الجغرافي الدقيق، جهات الاتصال، الصور (عدا مستمسكات التقسيط التي ترفعها بنفسك)، أو المعرّف الإعلاني. لا يحتوي التطبيق على إعلانات.</p>
+<h2>2. كيف نستخدم البيانات</h2>
+<ul><li>تنفيذ طلبك وتوصيله ومتابعة حالته.</li><li>تسجيل الدخول وحماية حسابك.</li><li>إدارة نقاط الولاء والجوائز والدعوات.</li><li>إرسال إشعارات الطلب، والعروض التسويقية فقط إذا وافقت عليها (ويمكنك إلغاؤها في أي وقت).</li><li>خدمة العملاء، وإصلاح الأعطال، ومنع الاحتيال.</li></ul>
+<h2>3. مع من نشارك البيانات</h2>
+<p>لا نبيع بياناتك. نشاركها فقط مع مزوّدين يساعدوننا في تقديم الخدمة، وبالقدر اللازم:</p>
+<ul>
+<li><b>Shopify</b>: منصة المتجر وحفظ الطلبات والعملاء.</li>
+<li><b>شركة التوصيل (الوسيط)</b>: الاسم والهاتف والعنوان لتوصيل الطلب.</li>
+<li><b>Google Firebase</b>: إرسال الإشعارات.</li>
+<li><b>مزوّد الرسائل (MSG91) وواتساب</b>: إرسال رمز التحقق.</li>
+<li><b>مزوّد الدفع الإلكتروني</b>: عند الدفع بالبطاقة؛ لا نحفظ بيانات بطاقتك.</li>
+<li><b>أقساطي</b>: عند اختيارك التقسيط فقط.</li>
+<li><b>Google Gemini</b>: معالجة أسئلة المساعد الذكي عند استخدامه.</li>
+<li>الجهات الرسمية إذا طلب القانون ذلك.</li>
+</ul>
+<h2>4. الحماية والاحتفاظ</h2>
+<p>تُنقل البيانات عبر اتصال مشفّر (HTTPS). نحتفظ ببيانات الطلبات بالقدر الذي تتطلبه المحاسبة والقانون، ونحذف البيانات المؤقتة (مثل رموز التحقق وسجلات التوصيل) تلقائياً بعد انتهاء الحاجة إليها.</p>
+<h2>5. حذف الحساب والبيانات</h2>
+<div class="box"><p><b>من داخل التطبيق:</b> حسابي ← حذف الحساب. يُحذف حسابك ونقاطك ومعرّف الإشعارات فوراً.</p>
+<p><b>بدون التطبيق:</b> راسلنا على <a href="mailto:Info@jifirephone.com">Info@jifirephone.com</a> أو واتساب <a href="https://wa.me/9647733330769">+964 773 333 0769</a> من رقمك المسجّل. التفاصيل: <a href="/delete-account">صفحة حذف الحساب</a>.</p>
+<p>قد نحتفظ بسجلات الطلبات المكتملة (الفواتير) للمدة التي يفرضها القانون فقط.</p></div>
+<h2>6. حقوقك</h2>
+<p>يمكنك طلب نسخة من بياناتك أو تصحيحها أو حذفها، وإلغاء الإشعارات التسويقية من إعدادات التطبيق أو الهاتف.</p>
+<h2>7. الأطفال</h2>
+<p>التطبيق غير موجّه لمن هم دون 13 عاماً، ولا نجمع بياناتهم عن قصد.</p>
+<h2>8. التغييرات والتواصل</h2>
+<p>قد نحدّث هذه السياسة ونغيّر تاريخ «آخر تحديث» أعلاه. للتواصل: <a href="mailto:Info@jifirephone.com">Info@jifirephone.com</a>.</p>
+<hr>
+<section dir="ltr" lang="en">
+<h1>Privacy Policy</h1>
+<p class="mu">“Jifire Mobile / جي فاير للموبايل” app (com.fayez.mobile) and jifirephone.com — Last updated: 1 December 2026</p>
+<p>Operated by “Phone Technology for Trade of Mobile Devices and Electronics LLC” (trading as Jifire Mobile), Iraq.</p>
+<h2>Data we collect</h2>
+<ul><li>Phone number (login via SMS/WhatsApp one-time code) and optional name.</li><li>Order and delivery details: name, phone, governorate, area, address, products, amounts, payment method.</li><li>Loyalty points, tier, prize-wheel results and referral code.</li><li>Optional installment requests via our partner Aqsati, which may include ID document images you upload; used only for that request and deleted when no longer needed.</li><li>Push notification token (Firebase Cloud Messaging).</li><li>Technical data: device model, app version, OS, crash reports, IP address (abuse prevention).</li><li>Questions you type to the optional AI assistant.</li></ul>
+<p>We do <b>not</b> collect precise location, contacts, or the advertising ID, and the app shows no ads.</p>
+<h2>How we use it</h2>
+<p>To fulfil and deliver orders, secure your account, run the loyalty program, send order notifications and (only with your consent) marketing offers, provide support, fix crashes and prevent fraud.</p>
+<h2>Sharing</h2>
+<p>We never sell personal data. We share only what is needed with: Shopify (store platform), our delivery company (Al-Waseet), Google Firebase (notifications), MSG91 and WhatsApp (verification codes), our card payment provider (we do not store card data), Aqsati (installments, if chosen), Google Gemini (AI assistant, if used), and authorities when legally required.</p>
+<h2>Security and retention</h2>
+<p>Data is sent over encrypted HTTPS. Order records are kept as long as accounting and legal obligations require; temporary data (codes, delivery logs) is deleted automatically.</p>
+<h2>Account and data deletion</h2>
+<p>In the app: Account → Delete account (immediate). Without the app: email <a href="mailto:Info@jifirephone.com">Info@jifirephone.com</a> or WhatsApp +964 773 333 0769 from your registered number. See <a href="/delete-account">/delete-account</a>. Completed-order invoices may be retained only as long as the law requires.</p>
+<h2>Children</h2><p>The app is not directed to children under 13.</p>
+<h2>Contact</h2><p><a href="mailto:Info@jifirephone.com">Info@jifirephone.com</a></p>
+</section>`);
+
+const DELETE_ACCOUNT_HTML = legalPage('حذف الحساب — جي فاير للموبايل | Delete account', `
+<h1>حذف الحساب والبيانات</h1>
+<p class="mu">تطبيق «جي فاير للموبايل» (com.fayez.mobile) — شركة تقنية الهواتف لتجارة الأجهزة النقالة والإلكترونيات</p>
+<h2>من داخل التطبيق</h2>
+<ol><li>افتح التطبيق وسجّل الدخول.</li><li>اضغط «حسابي».</li><li>اضغط «حذف الحساب» ثم أكّد.</li></ol>
+<h2>بدون التطبيق</h2>
+<p>أرسل «حذف حسابي» من رقمك المسجّل عبر واتساب <a href="https://wa.me/9647733330769">+964 773 333 0769</a> أو إلى <a href="mailto:Info@jifirephone.com">Info@jifirephone.com</a> مع رقم هاتفك. نتحقق من الرقم وننفّذ الحذف خلال 7 أيام كحد أقصى.</p>
+<h2>ما الذي يُحذف</h2>
+<ul><li>حساب العميل ورقم الهاتف المرتبط به.</li><li>نقاط الولاء والمستوى والدعوات.</li><li>معرّف الإشعارات وموافقات التسويق.</li><li>صور مستمسكات التقسيط إن وجدت.</li></ul>
+<h2>ما قد يُحتفظ به</h2>
+<p>فواتير الطلبات المكتملة فقط، للمدة التي يفرضها القانون والمحاسبة، ثم تُحذف.</p>
+<hr>
+<section dir="ltr" lang="en">
+<h1>Delete your account</h1>
+<p><b>In the app:</b> sign in → Account → Delete account → confirm.</p>
+<p><b>Without the app:</b> send “delete my account” from your registered number via WhatsApp +964 773 333 0769 or email <a href="mailto:Info@jifirephone.com">Info@jifirephone.com</a>. We verify and delete within 7 days.</p>
+<p><b>Deleted:</b> account and phone number, loyalty points/tier/referrals, push token and marketing consent, installment ID images. <b>Kept:</b> completed-order invoices only as long as legally required.</p>
+<p><a href="/privacy">Privacy Policy</a></p>
+</section>`);
+
 function appleAppSiteAssociation() {
   const id = env('APP_IOS_ID', '');
   return { applinks: { apps: [], details: id ? [{ appIDs: [id], appID: id, paths: ['/p/*', '/c/*'], components: [{ '/': '/p/*' }, { '/': '/c/*' }] }] : [] } };
@@ -6683,6 +6769,11 @@ async function handleRequest(req, res) {
         'X-Content-Type-Options': 'nosniff',
       });
       return res.end(body);
+    }
+
+    if ((req.method === 'GET' || req.method === 'HEAD') && (p === '/privacy' || p === '/privacy-policy' || p === '/delete-account')) {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'public, max-age=3600' });
+      return res.end(req.method === 'HEAD' ? undefined : (p === '/delete-account' ? DELETE_ACCOUNT_HTML : PRIVACY_HTML));
     }
 
     if (req.method === 'GET' && p === '/update-banner.jpg') {
