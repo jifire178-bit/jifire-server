@@ -5051,6 +5051,12 @@ const EDITABLE = [
   ['OFFERS_ITEMS', 'قسم العروض: البطاقات', false],
   ['OFFERS_COLLECTION', 'قسم العروض: قسم المنتجات', false],
   ['OFFERS_ENDS', 'قسم العروض: ينتهي بتاريخ', false],
+  ['DAILY_PUSH_ENABLED', 'إشعار يومي: تفعيل', false],
+  ['DAILY_PUSH_TITLE', 'إشعار يومي: العنوان', false],
+  ['DAILY_PUSH_BODY', 'إشعار يومي: النص', false],
+  ['DAILY_PUSH_IMAGE', 'إشعار يومي: رابط الصورة', false],
+  ['DAILY_PUSH_HOUR', 'إشعار يومي: الساعة', false],
+  ['DAILY_PUSH_ENDS', 'إشعار يومي: آخر يوم', false],
   ['FEATURE_AI', 'المساعد', false],
   ['FEATURE_AI_NUDGE', 'فقاعة المساعد', false],
   ['FEATURE_SMART_HINTS', 'تلميحات المنتج', false],
@@ -5648,6 +5654,51 @@ async function checkOwnerReport() {
   }
 }
 
+// Daily campaign reminder (e.g. Black Friday): one push to every install per
+// Baghdad day at DAILY_PUSH_HOUR, until DAILY_PUSH_ENDS. Never runs without an
+// end date, so a forgotten campaign can't keep pinging customers.
+function dailyPushMessage(now = Date.now()) {
+  const ends = endsAtMs(env('DAILY_PUSH_ENDS'));
+  if (!ends || now > ends) return null;
+  const title = env('DAILY_PUSH_TITLE').trim().slice(0, 80);
+  const lines = env('DAILY_PUSH_BODY').split(/\r?\n|\|/).map((x) => x.trim()).filter(Boolean);
+  if (!title || !lines.length) return null;
+  const dayNo = Math.floor((now + BAGHDAD_MS) / 864e5);
+  const left = Math.max(0, Math.floor((ends + BAGHDAD_MS) / 864e5) - dayNo);
+  const daysTxt = left === 0 ? 'ساعات' : left === 1 ? 'يوم واحد' : left === 2 ? 'يومين' : `${left} أيام`;
+  const body = lines[dayNo % lines.length].replace(/\{days\}/g, daysTxt).slice(0, 300);
+  const image = HTTPS_URL_RE.test(env('DAILY_PUSH_IMAGE')) ? env('DAILY_PUSH_IMAGE') : '';
+  return { title, body, image, data: image ? { image } : {} };
+}
+let dailyPushBusy = false;
+async function checkDailyPush(now = Date.now()) {
+  if (dailyPushBusy || !bool('DAILY_PUSH_ENABLED', false) || !pushEnabled()) return null;
+  const day = baghdadDay(now);
+  const hour = new Date(now + BAGHDAD_MS).getUTCHours();
+  const H = Math.min(23, Math.max(0, num('DAILY_PUSH_HOUR', 19)));
+  if (state.dailyPush?.day === day || hour < H || hour > H + 1) return null;
+  const msg = dailyPushMessage(now);
+  if (!msg) return null;
+  dailyPushBusy = true;
+  try {
+    state.dailyPush = { day, at: new Date(now).toISOString() };
+    saveState(); // mark first: a crash mid-send must not resend the same day
+    const r = await sendPush({ topic: 'all' }, msg);
+    state.dailyPush.ok = r === 'ok';
+    state.adminPushes = [{ at: new Date(now).toISOString(), title: msg.title, body: msg.body, audience: 'all', product: '', sent: -1, failed: r === 'ok' ? 0 : 1, daily: true }, ...(state.adminPushes || [])].slice(0, 30);
+    saveState();
+    log('daily push', day, r);
+    return r;
+  } catch (e) {
+    state.dailyPush = { ...state.dailyPush, ok: false, error: String(e.message || e).slice(0, 200) };
+    saveState();
+    log('daily push failed', String(e.message || e).slice(0, 200));
+    return 'error';
+  } finally {
+    dailyPushBusy = false;
+  }
+}
+
 const LOW_STOCK_QUERY = `query($q: String!, $after: String) {
   productVariants(first: 100, after: $after, query: $q) {
     pageInfo { hasNextPage endCursor }
@@ -5717,6 +5768,7 @@ async function adminOwnerTest(body) {
 }
 if (require.main === module || process.env.OWNER_INTERVAL_MS) {
   setInterval(checkOwnerReport, Number(env('OWNER_INTERVAL_MS', '300000'))).unref();
+  setInterval(() => checkDailyPush(), Number(env('OWNER_INTERVAL_MS', '300000'))).unref();
   setInterval(() => checkLowStock(), Number(env('STOCK_INTERVAL_MS', String(60 * 60e3)))).unref();
   setTimeout(() => checkLowStock(), 90e3).unref();
 }
@@ -5731,6 +5783,8 @@ const ADMIN_GROUPS = [
     note: 'تطلع للزبون مرة واحدة فقط عند فتح التطبيق، بدون تحديث. فعّلها واكتب العنوان والنص واحفظ. لو تريد تعيدها لنفس الزبائن غيّر «رقم الإظهار». لا تنسَ تطفيها بعد ما تنتهي.' },
   { id: 'offers', title: 'قسم العروض بالرئيسية', icon: '🔥', test: (k) => k.startsWith('OFFERS_'),
     note: 'قسم مخفي لحد ما تفعّله (مثل بلاك فرايدي). أضف بطاقات و/أو اربطه بقسم منتجات من متجرك، فعّله وهو يظهر للكل بدون تحديث. عطّله وهو يختفي. تقدر تحدد تاريخ ينتهي فيه ويختفي لحاله.' },
+  { id: 'daily', title: 'إشعار يومي للزبائن (حملة)', icon: '📣', test: (k) => k.startsWith('DAILY_PUSH_'),
+    note: 'يرسل إشعاراً واحداً لكل الزبائن مرة باليوم بالساعة اللي تحددها، لحد «آخر يوم» ويتوقف لحاله. كل سطر بالنص = رسالة يوم، وتتبدل يومياً. اكتب {days} مكان عدد الأيام الباقية.' },
   { id: 'owner', title: 'تقارير صاحب المتجر', icon: '📊', test: (k) => /^(OWNER_|REPORT_|STOCK_)/.test(k),
     note: 'الإشعارات توصل لتطبيق جي فاير على جوالك، فلازم تكون مسجّل دخول بالتطبيق بنفس الرقم.' },
   { id: 'loyalty', title: 'النقاط والدعوة', icon: '⭐', test: (k) => k.startsWith('LOYALTY_') },
@@ -5790,6 +5844,12 @@ const ADMIN_META = {
   OFFERS_COLOR: ['🎨 لون القسم', 'اكتب: ذهبي أو أحمر أو أخضر'],
   OFFERS_ITEMS: ['🧩 البطاقات (اختياري)', 'كل سطر بطاقة: الوجهة ~ العنوان ~ رابط الصورة. الوجهة = اسم منتج، أو c:اسم-القسم، أو u:https://رابط. مثال: c:black-friday~هواتف بلاك فرايدي~https://...jpg'],
   OFFERS_COLLECTION: ['🛍️ قسم المنتجات (اختياري)', 'اسم قسم من متجرك (handle) يعرض منتجاته تحت البطاقات. مثل: black-friday. أضف/احذف المنتجات من Shopify وتتحدث لحالها'],
+  DAILY_PUSH_ENABLED: ['📣 تشغيل الإشعار اليومي', 'مطفي = ما يرسل شي. يحتاج «آخر يوم» حتى يشتغل'],
+  DAILY_PUSH_TITLE: ['العنوان', 'مثل: بلاك فرايدي مستمر 🔥'],
+  DAILY_PUSH_BODY: ['النص (كل سطر = يوم)', 'تتبدل الأسطر يومياً. {days} = الأيام الباقية. مثال: باقي {days} أيام على نهاية عروض بلاك فرايدي'],
+  DAILY_PUSH_IMAGE: ['رابط الصورة (اختياري)', 'يبدأ بـ https://'],
+  DAILY_PUSH_HOUR: ['🕖 ساعة الإرسال (بتوقيت بغداد)', '19 = الساعة 7 مساءً'],
+  DAILY_PUSH_ENDS: ['⏳ آخر يوم للإرسال', 'بالصيغة 2026-12-07 23:59 بتوقيت العراق. بعده يتوقف لحاله'],
   OFFERS_ENDS: ['⏳ ينتهي بتاريخ (اختياري)', 'بالصيغة 2026-11-30 23:59 بتوقيت العراق. بعده يختفي القسم لحاله ويظهر العدّاد قبله'],
   PIN_ENABLED: ['🔒 حماية الاتصال (SSL Pinning)', 'خليه مفعّل. طوارئ: إذا التطبيق كله ما يتصل بالسيرفر، ارفع على GitHub ملف pin.txt بداخله كلمة off'],
   OWNER_PHONES: ['📱 رقم صاحب المتجر', 'رقمك المسجّل بتطبيق جي فاير (تقدر تكتب أكثر من رقم بينهم فاصلة)'],
@@ -5884,6 +5944,8 @@ function adminDefaults() {
     POPUP_ENABLED: 'false',
     OFFERS_ENABLED: 'false',
     OFFERS_COLOR: 'ذهبي',
+    DAILY_PUSH_ENABLED: 'false',
+    DAILY_PUSH_HOUR: '19',
     REPORT_ENABLED: 'true',
     REPORT_HOUR: '23',
     STOCK_ALERT_ENABLED: 'true',
@@ -5931,10 +5993,10 @@ function adminFields() {
       type,
       value: secret || type === 'file' ? '' : type === 'bool' ? (cur ? String(/^(1|true|yes|on)$/i.test(cur)) : defaults[k] || 'true') : cur || defaults[k] || '',
       multiline: /_BODY$|^MSG_SUCCESS|^APP_UPDATE_MESSAGE$|^WHEEL_PRIZES$|^APP_NOTICE$|^ORDERS_PAUSED_MESSAGE$|^OFFERS_ITEMS$/.test(k),
-      ltr: /URL|KEY|TOKEN|ID|HOST|VERSION|_FEE$|_PHONE|_CODE|NAMESPACE|BRANDS|RATE|CURRENCY|PLANS|^POPUP_(IMAGE|LINK|ENDS)$|^OFFERS_(COLLECTION|ENDS)$/.test(k),
+      ltr: /URL|KEY|TOKEN|ID|HOST|VERSION|_FEE$|_PHONE|_CODE|NAMESPACE|BRANDS|RATE|CURRENCY|PLANS|^POPUP_(IMAGE|LINK|ENDS)$|^OFFERS_(COLLECTION|ENDS)$|^DAILY_PUSH_(IMAGE|ENDS|HOUR)$/.test(k),
     };
     // Offer cards are stored on one line (rows joined by "|"); show one per line.
-    if (k === 'OFFERS_ITEMS' && typeof row.value === 'string') row.value = row.value.replace(/\|/g, '\n');
+    if ((k === 'OFFERS_ITEMS' || k === 'DAILY_PUSH_BODY') && typeof row.value === 'string') row.value = row.value.replace(/\|/g, '\n');
     return row;
   });
 }
@@ -6564,7 +6626,16 @@ async function handleAdmin(req, res, p, url) {
       if (k === 'OFFERS_COLLECTION' && v !== '-' && !HANDLE_RE.test(v)) {
         throw new AppError(400, 'اسم القسم (handle) حروف إنجليزية وأرقام وشرطة فقط، مثل black-friday');
       }
-      if ((k === 'POPUP_ENDS' || k === 'OFFERS_ENDS') && v !== '-' && !endsAtMs(v)) {
+      if (k === 'DAILY_PUSH_BODY' && v !== '-') {
+        v = v.split(/\r?\n|\|/).map((x) => x.trim()).filter(Boolean).map((x) => x.slice(0, 300)).slice(0, 30).join('|');
+      }
+      if (k === 'DAILY_PUSH_IMAGE' && v !== '-' && !HTTPS_URL_RE.test(v)) {
+        throw new AppError(400, 'رابط الصورة لازم يبدأ بـ https://');
+      }
+      if (k === 'DAILY_PUSH_HOUR' && v !== '-' && !/^([01]?\d|2[0-3])$/.test(v)) {
+        throw new AppError(400, 'ساعة الإرسال رقم من 0 إلى 23');
+      }
+      if ((k === 'POPUP_ENDS' || k === 'OFFERS_ENDS' || k === 'DAILY_PUSH_ENDS') && v !== '-' && !endsAtMs(v)) {
         throw new AppError(400, 'الموعد بالصيغة 2026-11-30 23:59');
       }
       if (k === 'FIREBASE_SERVICE_ACCOUNT' && v !== '-') {
@@ -7319,4 +7390,4 @@ if (require.main === module) {
 
 module.exports = {
   s3Sign, webhookValid, s3Request,
-  appFlags, adminFields, popupSave, popupActivate, popupDuplicate, popupDelete, popupsView, popupFind, dailySummary, waseetInfo, orderStep, orderStage, updateUrlFor, waseetTimeline, noteWaseet, checkLowStock, checkOwnerReport, summaryMessage, stockMessage, runBackup, restoreFromShopify, pruneState, recordCrash, checkAbandoned, checkWheelPush, _state: () => state, handleWatch, versionLess, server, normalizePhone, validateOrder, parseFees, CFG, signSession, parseSocialLinks, referralCode, customerFromCode, setEntry, ledgerBalance };
+  appFlags, adminFields, popupSave, popupActivate, popupDuplicate, popupDelete, popupsView, popupFind, dailySummary, waseetInfo, orderStep, orderStage, updateUrlFor, waseetTimeline, noteWaseet, checkLowStock, checkOwnerReport, checkDailyPush, dailyPushMessage, summaryMessage, stockMessage, runBackup, restoreFromShopify, pruneState, recordCrash, checkAbandoned, checkWheelPush, _state: () => state, handleWatch, versionLess, server, normalizePhone, validateOrder, parseFees, CFG, signSession, parseSocialLinks, referralCode, customerFromCode, setEntry, ledgerBalance };
