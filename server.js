@@ -5886,7 +5886,7 @@ if (require.main === module || process.env.OWNER_INTERVAL_MS) {
 }
 
 const ADMIN_GROUPS = [
-  { id: 'app', title: 'التطبيق والتحديثات', icon: '📲', test: (k) => k.startsWith('APP_') && !k.startsWith('APP_NOTICE'),
+  { id: 'app', title: 'التطبيق والتحديثات', icon: '📲', test: (k) => k.startsWith('APP_') && !k.startsWith('APP_NOTICE') && k !== 'APP_CODES',
     note: 'ثبّت النسخة الجديدة على جوالك وضعها على رابط التحديث أولاً، ثم ارفع ملف الخادم.' },
   { id: 'features', title: 'مفاتيح التشغيل والطوارئ', icon: '🎛️',
     test: (k) => k.startsWith('FEATURE_') || /^(ORDERS_PAUSED|ORDERS_PAUSED_MESSAGE|APP_NOTICE|APP_NOTICE_COLOR|APP_NOTICE_MOVING|PIN_ENABLED)$/.test(k),
