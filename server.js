@@ -5350,6 +5350,12 @@ const EDITABLE = [
   ['WHEEL_BIG_MIN_POINTS', 'عجلة الحظ: الجوائز الكبيرة', false],
   ['WHEEL_PUSH_ENABLED', 'عجلة الحظ: إشعار يومي', false],
   ['WHEEL_PUSH_HOUR', 'عجلة الحظ: ساعة الإشعار', false],
+  ['EMERGENCY_MAINT_IOS', 'صيانة: الآيفون', false],
+  ['EMERGENCY_MAINT_PLAY', 'صيانة: Google Play', false],
+  ['EMERGENCY_MAINT_DIRECT', 'صيانة: النسخة المباشرة', false],
+  ['EMERGENCY_MAINT_MESSAGE', 'رسالة الصيانة', false],
+  ['EMERGENCY_KEYLESS_VERSIONS', 'نسخ مسموحة بدون مفتاح', false],
+  ['EMERGENCY_UPDATE_BANNER', 'بنر حدّث التطبيق', false],
   ['ORDERS_PAUSED', 'إيقاف الطلبات', false],
   ['ORDERS_PAUSED_MESSAGE', 'رسالة إيقاف الطلبات', false],
   ['APP_NOTICE', 'رسالة أعلى التطبيق', false],
@@ -6116,7 +6122,7 @@ const ADMIN_GROUPS = [
   { id: 'app', title: 'التطبيق والتحديثات', icon: '📲', test: (k) => k.startsWith('APP_') && !k.startsWith('APP_NOTICE') && k !== 'APP_CODES',
     note: 'ثبّت النسخة الجديدة على جوالك وضعها على رابط التحديث أولاً، ثم ارفع ملف الخادم.' },
   { id: 'features', title: 'مفاتيح التشغيل والطوارئ', icon: '🎛️',
-    test: (k) => k.startsWith('FEATURE_') || /^(ORDERS_PAUSED|ORDERS_PAUSED_MESSAGE|APP_NOTICE|APP_NOTICE_COLOR|APP_NOTICE_MOVING|PIN_ENABLED)$/.test(k),
+    test: (k) => k.startsWith('FEATURE_') || k.startsWith('EMERGENCY_') || /^(ORDERS_PAUSED|ORDERS_PAUSED_MESSAGE|APP_NOTICE|APP_NOTICE_COLOR|APP_NOTICE_MOVING|PIN_ENABLED)$/.test(k),
     note: 'تطفي أو تشغّل أي ميزة بالتطبيق لكل الزبائن خلال ثوانٍ، بدون تحديث. «إيقاف الطلبات» للطوارئ فقط: التطبيق يبقى يشتغل بس ما يقبل طلب جديد.' },
   { id: 'popup', title: 'نافذة منبثقة للزبائن', icon: '🪟', test: (k) => k.startsWith('POPUP_'),
     note: 'تطلع للزبون مرة واحدة فقط عند فتح التطبيق، بدون تحديث. فعّلها واكتب العنوان والنص واحفظ. لو تريد تعيدها لنفس الزبائن غيّر «رقم الإظهار». لا تنسَ تطفيها بعد ما تنتهي.' },
@@ -6173,6 +6179,12 @@ const ADMIN_META = {
   LOYALTY_REF_PUSH_EVERY_DAYS: ['كل كم يوم يوصل', '2 = يوم بعد يوم (أنصح بيه حتى ما ينزعج الزبون). 1 = كل يوم'],
   LOYALTY_REF_PUSH_HOUR: ['🕘 ساعة الإشعار (بتوقيت بغداد)', '21 = التاسعة مساءً (إشعار العجلة الساعة 7)'],
   CANCEL_MINUTES: ['⏱️ الزبون يگدر يلغي طلبه خلال (دقيقة)', 'من التطبيق، قبل التجهيز، وللدفع عند الاستلام فقط. 0 = بدون إلغاء'],
+  EMERGENCY_MAINT_IOS: ['🛠️ صيانة تطبيق الآيفون', 'مفعّل = تطبيق الآيفون يطلع له شاشة الصيانة وما يقدر يطلب. الأندرويد ما يتأثر'],
+  EMERGENCY_MAINT_PLAY: ['🛠️ صيانة تطبيق Google Play', 'مفعّل = تطبيق Google Play يطلع له شاشة الصيانة وما يقدر يطلب'],
+  EMERGENCY_MAINT_DIRECT: ['🛠️ صيانة النسخة المباشرة (APK)', 'مفعّل = النسخة المنزّلة من رابطنا تطلع لها شاشة الصيانة. ملاحظة: نسخة آيفون مبنية بدون علامة المتجر تُحسب هنا'],
+  EMERGENCY_MAINT_MESSAGE: ['📝 رسالة شاشة الصيانة', 'فارغ = «التطبيق تحت الصيانة حالياً وراح يرجع قريباً. تقدر تطلب من موقعنا jifirephone.com»'],
+  EMERGENCY_KEYLESS_VERSIONS: ['🔑 نسخ تشتغل بدون مفتاح التطبيق', 'لنسخة طلعت بمفتاح غلط («غير مصرّح»). اكتب رقمها، وأكثر من نسخة بفاصلة: 4.0.4, 4.0.5. اكتب - حتى تمسحها بعد ما تنزل النسخة المصلّحة'],
+  EMERGENCY_UPDATE_BANNER: ['🖼️ بنر «حدّث التطبيق» بالرئيسية', 'مفعّل = النسخ القديمة يطلع لها بنر التحديث بالكاروسيل. طفّيه حتى تخفيه'],
   ORDERS_PAUSED: ['⛔ إيقاف استقبال الطلبات (طوارئ)', 'مفعّل = التطبيق ما يقبل أي طلب جديد ويطلع للزبون رسالة'],
   ORDERS_PAUSED_MESSAGE: ['رسالة إيقاف الطلبات', 'فارغ = «استقبال الطلبات متوقف مؤقتاً، نرجع قريباً»'],
   APP_NOTICE: ['📢 رسالة تظهر أعلى التطبيق', 'مثل: التوصيل متأخر يومين بسبب العطلة. اكتب - وحفظ حتى تمسحها'],
@@ -6296,6 +6308,12 @@ function adminDefaults() {
     LOYALTY_REF_PUSH_EVERY_DAYS: String(LOY.refPushEveryDays),
     LOYALTY_REF_PUSH_HOUR: String(LOY.refPushHour),
     CANCEL_MINUTES: String(num('CANCEL_MINUTES', 10)),
+    EMERGENCY_MAINT_IOS: 'false',
+    EMERGENCY_MAINT_PLAY: 'false',
+    EMERGENCY_MAINT_DIRECT: 'false',
+    EMERGENCY_MAINT_MESSAGE: MAINT_DEFAULT_MSG,
+    EMERGENCY_KEYLESS_VERSIONS: keylessVersions().join(', ') || '-',
+    EMERGENCY_UPDATE_BANNER: String(bool('EMERGENCY_UPDATE_BANNER', true)),
     ORDERS_PAUSED: 'false',
     PIN_ENABLED: 'true',
     APP_NOTICE_COLOR: 'أحمر',
@@ -6341,7 +6359,7 @@ function adminFields() {
     const g = ADMIN_GROUPS.find((x) => x.test(k));
     const meta = ADMIN_META[k] || [label.replace(/^النقاط: /, ''), ''];
     const cur = process.env[k] || '';
-    const type = k === 'FIREBASE_SERVICE_ACCOUNT' ? 'file' : /_ENABLED$|^TIER_VIP_FREE_DELIVERY$|^FEATURE_|^ORDERS_PAUSED$|^APP_NOTICE_MOVING$/.test(k) ? 'bool' : 'text';
+    const type = k === 'FIREBASE_SERVICE_ACCOUNT' ? 'file' : /_ENABLED$|^TIER_VIP_FREE_DELIVERY$|^FEATURE_|^ORDERS_PAUSED$|^APP_NOTICE_MOVING$|^EMERGENCY_(MAINT_(IOS|PLAY|DIRECT)|UPDATE_BANNER)$/.test(k) ? 'bool' : 'text';
     const row = {
       key: k,
       group: g ? g.id : 'app',
@@ -7148,8 +7166,29 @@ function appStatus(req) {
   };
 }
 
+// ---- Emergency switches (admin «مفاتيح التشغيل والطوارئ») ----
+const MAINT_DEFAULT_MSG = 'التطبيق تحت الصيانة حالياً وراح يرجع قريباً. تقدر تطلب من موقعنا jifirephone.com';
+
+/** App versions let through without the app key. Default 4.0.4: the iPhone
+ *  4.0.4 build went out with a wrong key. «-» or empty = none. */
+function keylessVersions() {
+  const v = env('EMERGENCY_KEYLESS_VERSIONS', '4.0.4');
+  return v.split(/[,\s،]+/).map((x) => x.trim()).filter((x) => /^\d+(\.\d+)*$/.test(x));
+}
+
+/** Maintenance switch for one store (play / ios / direct). */
+function inMaintenance(req) {
+  const k = { ios: 'EMERGENCY_MAINT_IOS', play: 'EMERGENCY_MAINT_PLAY', direct: 'EMERGENCY_MAINT_DIRECT' }[storeOf(req)];
+  return bool(k, false);
+}
+
 /** Old app versions (older ones send no version at all) can't order or log in. */
 function checkAppVersion(req) {
+  // Maintenance shows the app's update screen with our message (works even
+  // for builds with a wrong key: this runs before the key check).
+  if (inMaintenance(req)) {
+    throw new AppError(426, `${env('EMERGENCY_MAINT_MESSAGE') || MAINT_DEFAULT_MSG}\n${updateUrlFor(req)}`);
+  }
   if (!appMinVersion(storeOf(req))) return;
   if (appStatus(req).forceUpdate) {
     throw new AppError(426, `${CFG.app.updateMessage}\n${updateUrlFor(req)}`);
@@ -7175,6 +7214,7 @@ function withUpdatePromo(req, kind, data) {
   if (!min || !appStatus(req).forceUpdate) return data;
   const link = { type: 'url', url: updateUrlFor(req) };
   if (kind === 'banners') {
+    if (!bool('EMERGENCY_UPDATE_BANNER', true)) return data;
     const banner = {
       id: 'app-update-' + min,
       title: 'حدّث التطبيق',
@@ -7204,10 +7244,8 @@ const VERSION_GATED = new Set([
 ]);
 
 function checkAppKey(req) {
-  // TEMPORARY: the iPhone 4.0.4 build went out without the right app key
-  // ("غير مصرّح" on everything). Let 4.0.4 through until a fixed iPhone build
-  // (4.0.5) is live, then remove this line.
-  if (String(req.headers['x-app-version'] || '') === '4.0.4') return;
+  // Emergency: app builds shipped with a wrong key (admin «نسخ تشتغل بدون مفتاح»).
+  if (keylessVersions().includes(String(req.headers['x-app-version'] || '').trim())) return;
   if (CFG.appKey && req.headers['x-app-key'] !== CFG.appKey) {
     throw new AppError(401, 'غير مصرّح');
   }
