@@ -1941,7 +1941,21 @@ const ledgerBalance = (l) => l.entries.reduce((a, e) => a + (Number(e.p) || 0), 
 
 // Anti-farming: lucky-wheel points can only be spent once the customer has a
 // delivered order (fake accounts made just to spin never cash out).
-const hasDelivered = (l) => Number(l.tier?.orders || 0) > 0 || l.entries.some((e) => e.t === 'earn' && e.p > 0);
+const hasDelivered = (l) => l.delivered === true || Number(l.tier?.orders || 0) > 0 || l.entries.some((e) => e.t === 'earn' && e.p > 0);
+/**
+ * Old customers whose delivered orders came before the points system have no
+ * "earn" entry: ask Shopify once (cached) and remember it in the ledger.
+ */
+async function ensureDelivered(customerId, ledger, nOrders) {
+  if (hasDelivered(ledger)) return true;
+  if (!(Number(nOrders) > 0)) return false;
+  const s = await customerSpend(customerId).catch(() => null);
+  if (s?.orders > 0) {
+    ledger.delivered = true;
+    return true;
+  }
+  return false;
+}
 function lockedWheelPoints(l) {
   if (hasDelivered(l)) return 0;
   const wheel = l.entries.reduce((a, e) => a + (e.t === 'wheel' && e.p > 0 ? e.p : 0), 0);
@@ -2200,6 +2214,10 @@ async function reconcileCustomer(customerId, orders, opts = {}) {
         ledger.tier = { id: TIER_DEFS[rank].id, spent: spend.spent, orders: spend.orders, at: now, since: prev?.id === TIER_DEFS[rank].id ? prev.since : now };
         changed = true;
       }
+      if (spend.orders > 0 && ledger.delivered !== true) {
+        ledger.delivered = true;
+        changed = true;
+      }
       if (rank === 3 && TIERS.vipBonus > 0 && !ledger.entries.some((e) => e.k === 'tier:vip')) {
         changed = setEntry(ledger, 'tier:vip', TIERS.vipBonus, { t: 'tier' }) || changed;
       }
@@ -2336,6 +2354,7 @@ async function handleLoyaltyMe(phone) {
     SHOP_GATE.stats.loyaltyLite = (SHOP_GATE.stats.loyaltyLite || 0) + 1;
     const L = await loadLedger(c.id);
     ledger = L.ledger;
+    await ensureDelivered(c.id, ledger, L.orders);
     Object.defineProperty(ledger, '_acct', { value: { numberOfOrders: L.orders, createdAt: L.createdAt }, enumerable: false });
   } else {
     const recent = await myOrders(id);
@@ -2343,6 +2362,7 @@ async function handleLoyaltyMe(phone) {
     // Every order is in hand when Shopify's own count says so (and the page isn't full).
     const allOrders = orders.length < 20 && c.numberOfOrders != null && Number(c.numberOfOrders) <= orders.length;
     ledger = (await reconcileCustomer(c.id, orders, { allOrders })) || { entries: [] };
+    if (!hasDelivered(ledger) && spendOf(orders).orders > 0) ledger.delivered = true;
   }
   const acct = ledger._acct ? { customer: ledger._acct } : await admin(LEDGER_GET, { id: c.id }).catch(() => null);
   const fresh = isNewAccount(acct?.customer?.numberOfOrders ?? c.numberOfOrders, acct?.customer?.createdAt);
@@ -2642,7 +2662,8 @@ function loyaltyReportView(refresh) {
 
 async function handleWheel(phone) {
   const id = await wheelCustomer(phone);
-  const { ledger } = await loadLedger(id);
+  const { ledger, orders } = await loadLedger(id);
+  await ensureDelivered(id, ledger, orders);
   return wheelPublic(ledger);
 }
 
@@ -2673,7 +2694,8 @@ function wheelWeights(prizes, delivered) {
 async function spinWheel(phone) {
   const id = await wheelCustomer(phone);
   return withLoyaltyLock(id, async () => {
-    const { ledger } = await loadLedger(id);
+    const { ledger, orders } = await loadLedger(id);
+    await ensureDelivered(id, ledger, orders);
     const w = wheelPublic(ledger);
     if (!w.enabled) throw new AppError(400, 'عجلة الحظ غير متاحة حالياً');
     if (!w.canSpin) throw new AppError(429, 'لفّيت العجلة مسبقاً، جرّب حظك مرة ثانية لاحقاً');
@@ -2731,9 +2753,9 @@ const baghdadDay = (t = Date.now()) => new Date(t + BAGHDAD_MS).toISOString().sl
 
 // A different message every day (rotates through the list).
 const WHEEL_PUSH_TEXTS = [
-  ['🎡 لفّتك اليومية جاهزة!', 'جرّب حظك واربح لحد {top} نقاط تنخصم من طلبك.'],
+  ['🎡 لفّتك اليومية جاهزة!', 'جرّب حظك واربح نقاط تنخصم من طلبك.'],
   ['💰 اجمع نقاط أكثر، وفّر أكثر', 'لفّ عجلة الحظ اليوم وزيد رصيدك مجاناً.'],
-  ['👑 الجائزة الكبرى بانتظارك', '{top} ممكن تكون من نصيبك اليوم. لفّ الآن!'],
+  ['👑 الجائزة الكبرى {top}', 'لزبائننا اللي استلموا طلب. لفّ الآن وجرّب حظك!'],
   ['🍀 اليوم يومك؟', 'عندك لفّة مجانية بعجلة جي فاير، لا تفوّتها.'],
   ['⏳ لفّتك تنتهي الليلة!', 'لفّة اليوم تروح الساعة 12. جرّب حظك قبل لا تفوت.'],
   ['🎁 هدية يومية من جي فاير', 'لفّة وحدة ممكن تقرّبك من جهازك الجاي بسعر أقل.'],
@@ -2759,7 +2781,7 @@ async function checkWheelPush() {
     const top = Math.max(...prizes.map((x) => x.points)) * LOY.pointValue;
     const n = Math.floor((now + BAGHDAD_MS) / 86400e3) % WHEEL_PUSH_TEXTS.length;
     const [title, body] = WHEEL_PUSH_TEXTS[n];
-    const msg = { title, body: body.replace('{top}', top.toLocaleString('en-US') + ' د.ع'), data: { link: 'wheel' } };
+    const msg = { title: title.replace('{top}', top.toLocaleString('en-US') + ' د.ع'), body: body.replace('{top}', top.toLocaleString('en-US') + ' د.ع'), data: { link: 'wheel' } };
     const phones = Object.keys(state.push || {}).filter((ph) => state.wheelSpun?.[ph] !== day); // not spun today
     const { sent } = await pushMany(tokensOf(phones), msg);
     // forget old days
@@ -2831,7 +2853,8 @@ async function applyPointsDiscount(order, priced) {
   if (order.discountCode) throw new AppError(400, 'لا يمكن استخدام النقاط مع كود خصم في نفس الطلب');
   const cid = await customerIdByPhone(order.customer.phone);
   if (!cid) throw new AppError(400, 'رصيد نقاطك غير كافٍ');
-  const { ledger } = await loadLedger(cid);
+  const { ledger, orders } = await loadLedger(cid);
+  await ensureDelivered(cid, ledger, orders);
   const balance = redeemableBalance(ledger);
   const maxPts = Math.floor((priced.subtotal * LOY.maxRedeemPct) / 100 / LOY.pointValue);
   const points = Math.min(balance, maxPts);
@@ -2867,7 +2890,8 @@ async function placeOrderWithPoints(order) {
   let cid = await customerIdByPhone(order.customer.phone);
   if (!cid) throw new AppError(400, 'رصيد نقاطك غير كافٍ');
   return withLoyaltyLock(cid, async () => {
-    const { ledger } = await loadLedger(cid);
+    const { ledger, orders } = await loadLedger(cid);
+    await ensureDelivered(cid, ledger, orders);
     const balance = redeemableBalance(ledger);
     const priced = await priceCart(order.lines);
     checkPaymentAllowed(order, priced);
