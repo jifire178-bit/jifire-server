@@ -834,6 +834,8 @@ async function evaluateDiscount(code, priced, order) {
   if (!code) return null;
   const own = state.appCodes?.[code.toUpperCase()];
   if (own) return evaluateAppCode(code.toUpperCase(), own, priced, order);
+  const mine = adminCodes()[code.toUpperCase()];
+  if (mine?.ok) return evaluateAdminCode(code.toUpperCase(), mine, priced, order);
   let data;
   try {
     data = await admin(DISCOUNT_QUERY, { code });
@@ -933,6 +935,55 @@ async function evaluateDiscount(code, priced, order) {
 }
 
 /** Personal "كمّل طلبك" code: one phone, one use, time-limited. */
+// ------------------------------------- أكواد خصم خاصة بالتطبيق (الإدارة) ---
+// One per line: الكود ~ الخصم ~ أقل طلب ~ آخر يوم ~ مرة|متكرر ~ أقصى عدد
+// الخصم = 25000 (دينار) أو 10% ; the rest optional. Works in the app only
+// (the website does not know these codes). Default: once per phone + device.
+function parseAdminCodes(raw) {
+  const out = {};
+  for (const line of String(raw || '').split(/\r?\n|\|/)) {
+    const p = line.split('~').map((x) => x.trim());
+    if (!p[0]) continue;
+    const code = cleanCode(p[0]).toUpperCase();
+    const val = (p[1] || '').replace(/[,\s]/g, '');
+    const pct = /^\d{1,2}(\.\d+)?%$/.test(val) ? Number(val.slice(0, -1)) : 0;
+    const amount = !pct && /^\d{3,9}$/.test(val) ? Number(val) : 0;
+    const min = /^\d{0,9}$/.test((p[2] || '').replace(/[,\s]/g, '')) ? Number((p[2] || '0').replace(/[,\s]/g, '') || 0) : NaN;
+    const ends = p[3] ? endsAtMs(p[3]) : 0;
+    const repeat = /متكرر|مفتوح|repeat|multi/i.test(p[4] || '');
+    const limit = /^\d{1,7}$/.test(p[5] || '') ? Number(p[5]) : 0;
+    const ok = /^[A-Z0-9_-]{3,40}$/.test(code) && (pct > 0 || amount > 0) && pct < 100 &&
+      Number.isFinite(min) && (!p[3] || ends) && (!p[4] || repeat || /مرة|once/i.test(p[4])) && (!p[5] || limit);
+    out[code] = { ok, code, pct, amount, min, ends, once: !repeat, limit, line: line.trim() };
+  }
+  return out;
+}
+const adminCodes = () => parseAdminCodes(env('APP_CODES'));
+
+function evaluateAdminCode(code, c, priced, order) {
+  if (c.ends && Date.now() > c.ends) throw new AppError(400, 'انتهت صلاحية هذا الكود');
+  const uses = state.adminCodeUses?.[code] || 0;
+  if (c.limit && uses >= c.limit) throw new AppError(400, 'انتهى عدد مرات استخدام هذا الكود');
+  const phone = order?.customer?.phone;
+  if (c.once) {
+    if (phone && state.discountUses?.[`${code.toLowerCase()}|${phone}`]) {
+      throw new AppError(400, 'استخدمت هذا الكود من قبل');
+    }
+    const dev = order?._device || currentDevice();
+    if (dev && state.discountDevices?.[`${code.toLowerCase()}|${dev}`]) {
+      throw new AppError(400, 'هذا الكود مستخدم مسبقاً على هذا الجهاز');
+    }
+  }
+  const goodsTotal = priced.items.filter((i) => !i.service).reduce((s, i) => s + i.price * i.quantity, 0);
+  if (c.min && goodsTotal < c.min) {
+    throw new AppError(400, `هذا الكود يتطلب مشتريات بقيمة ${c.min.toLocaleString('en-US')} دينار على الأقل`);
+  }
+  const amount = Math.round(Math.min(c.pct ? goodsTotal * c.pct / 100 : c.amount, goodsTotal));
+  if (amount <= 0) throw new AppError(400, 'كود الخصم غير صحيح');
+  const title = c.pct ? `خصم ${c.pct}%` : `خصم ${c.amount.toLocaleString('en-US')} د.ع`;
+  return { code, title, amount, freeShipping: false, adminCode: true };
+}
+
 function evaluateAppCode(code, c, priced, order) {
   const phone = order?.customer?.phone;
   if (!phone) throw new AppError(400, 'سجّل الدخول حتى تستخدم هذا الكود');
@@ -3525,6 +3576,10 @@ async function createShopifyOrder(order, priced, { paid, gatewayRef, review, aqs
     state.abandonStats = state.abandonStats || { sent: 0, used: 0 };
     state.abandonStats.used++;
   }
+  if (disc?.adminCode) {
+    state.adminCodeUses = state.adminCodeUses || {};
+    state.adminCodeUses[disc.code] = (state.adminCodeUses[disc.code] || 0) + 1;
+  }
   if (disc && !disc.points) {
     state.discountUses = state.discountUses || {};
     state.discountUses[`${disc.code.toLowerCase()}|${order.customer.phone}`] = Date.now();
@@ -5086,6 +5141,7 @@ const EDITABLE = [
   ['OFFERS_SUBTITLE', 'قسم العروض: سطر تحت العنوان', false],
   ['OFFERS_COLOR', 'قسم العروض: اللون', false],
   ['OFFERS_ITEMS', 'قسم العروض: البطاقات', false],
+  ['APP_CODES', 'أكواد خصم خاصة بالتطبيق', false],
   ['OFFERS_COLLECTION', 'قسم العروض: قسم المنتجات', false],
   ['OFFERS_ENDS', 'قسم العروض: ينتهي بتاريخ', false],
   ['DAILY_PUSH_ENABLED', 'إشعار يومي: تفعيل', false],
@@ -5839,6 +5895,8 @@ const ADMIN_GROUPS = [
     note: 'تطلع للزبون مرة واحدة فقط عند فتح التطبيق، بدون تحديث. فعّلها واكتب العنوان والنص واحفظ. لو تريد تعيدها لنفس الزبائن غيّر «رقم الإظهار». لا تنسَ تطفيها بعد ما تنتهي.' },
   { id: 'offers', title: 'قسم العروض بالرئيسية', icon: '🔥', test: (k) => k.startsWith('OFFERS_'),
     note: 'قسم مخفي لحد ما تفعّله (مثل بلاك فرايدي). أضف بطاقات و/أو اربطه بقسم منتجات من متجرك، فعّله وهو يظهر للكل بدون تحديث. عطّله وهو يختفي. تقدر تحدد تاريخ ينتهي فيه ويختفي لحاله.' },
+  { id: 'appcodes', title: 'أكواد خصم خاصة بالتطبيق', icon: '🎟️', test: (k) => k === 'APP_CODES',
+    note: 'أكواد تشتغل بالتطبيق بس (الموقع ما يعرفها). كل سطر كود: الكود ~ الخصم ~ أقل طلب ~ آخر يوم ~ مرة أو متكرر ~ أقصى عدد. مثال: JIFIRECODE ~ 25000 ~ 200000 ~ 2026-12-31 ~ مرة. أو: RAMADAN10 ~ 10% ~ 100000 ~ ~ متكرر ~ 500. «مرة» = مرة لكل رقم ولكل جهاز. الخصم على المنتجات بس (مو التوصيل والحماية). لو نفس الكود موجود بشوبيفاي، اللي هنا هو المعتمد بالتطبيق.' },
   { id: 'daily', title: 'إشعار يومي للزبائن (حملة 1)', icon: '📣', test: (k) => k.startsWith('DAILY_PUSH_'),
     note: 'يرسل إشعاراً واحداً لكل الزبائن مرة باليوم بالساعة اللي تحددها، لحد «آخر يوم» ويتوقف لحاله. كل سطر بالنص = رسالة يوم، وتتبدل يومياً. اكتب {days} مكان عدد الأيام الباقية.' },
   { id: 'daily2', title: 'إشعار يومي للزبائن (حملة 2)', icon: '📣', test: (k) => k.startsWith('DAILY_PUSH2_'),
@@ -5900,6 +5958,7 @@ const ADMIN_META = {
   OFFERS_TITLE: ['عنوان القسم', 'مثل: عروض بلاك فرايدي 🔥'],
   OFFERS_SUBTITLE: ['سطر تحت العنوان (اختياري)', 'مثل: خصومات تصل 40٪ لفترة محدودة'],
   OFFERS_COLOR: ['🎨 لون القسم', 'اكتب: ذهبي أو أحمر أو أخضر'],
+  APP_CODES: ['🎟️ الأكواد', 'كل سطر: الكود ~ الخصم ~ أقل طلب ~ آخر يوم ~ مرة/متكرر ~ أقصى عدد'],
   OFFERS_ITEMS: ['🧩 البطاقات (اختياري)', 'كل سطر بطاقة: الوجهة ~ العنوان ~ رابط الصورة. الوجهة = اسم منتج، أو c:اسم-القسم، أو u:https://رابط. مثال: c:black-friday~هواتف بلاك فرايدي~https://...jpg'],
   OFFERS_COLLECTION: ['🛍️ قسم المنتجات (اختياري)', 'اسم قسم من متجرك (handle) يعرض منتجاته تحت البطاقات. مثل: black-friday. أضف/احذف المنتجات من Shopify وتتحدث لحالها'],
   DAILY_PUSH_ENABLED: ['📣 تشغيل الإشعار اليومي', 'مطفي = ما يرسل شي. يحتاج «آخر يوم» حتى يشتغل'],
@@ -6058,11 +6117,11 @@ function adminFields() {
       set: Boolean(cur),
       type,
       value: secret || type === 'file' ? '' : type === 'bool' ? (cur ? String(/^(1|true|yes|on)$/i.test(cur)) : defaults[k] || 'true') : cur || defaults[k] || '',
-      multiline: /_BODY$|^MSG_SUCCESS|^APP_UPDATE_MESSAGE$|^WHEEL_PRIZES$|^APP_NOTICE$|^ORDERS_PAUSED_MESSAGE$|^OFFERS_ITEMS$/.test(k),
+      multiline: /_BODY$|^MSG_SUCCESS|^APP_UPDATE_MESSAGE$|^WHEEL_PRIZES$|^APP_NOTICE$|^ORDERS_PAUSED_MESSAGE$|^OFFERS_ITEMS$|^APP_CODES$/.test(k),
       ltr: /URL|KEY|TOKEN|ID|HOST|VERSION|_FEE$|_PHONE|_CODE|NAMESPACE|BRANDS|RATE|CURRENCY|PLANS|^POPUP_(IMAGE|LINK|ENDS)$|^OFFERS_(COLLECTION|ENDS)$|^DAILY_PUSH2?_(IMAGE|ENDS|HOUR)$/.test(k),
     };
     // Offer cards are stored on one line (rows joined by "|"); show one per line.
-    if ((k === 'OFFERS_ITEMS' || k === 'DAILY_PUSH_BODY' || k === 'DAILY_PUSH2_BODY') && typeof row.value === 'string') row.value = row.value.replace(/\|/g, '\n');
+    if ((k === 'OFFERS_ITEMS' || k === 'APP_CODES' || k === 'DAILY_PUSH_BODY' || k === 'DAILY_PUSH2_BODY') && typeof row.value === 'string') row.value = row.value.replace(/\|/g, '\n');
     return row;
   });
 }
@@ -6674,6 +6733,15 @@ async function handleAdmin(req, res, p, url) {
           throw new AppError(400, 'صيغة الجوائز: كل سطر الاسم:النقاط:النسبة، مثل 10 نقاط:10:8');
         }
         v = rows.map((x) => x.replace(/%$/, '')).join('|');
+      }
+      if (k === 'APP_CODES' && v !== '-') {
+        const codes = Object.values(parseAdminCodes(v));
+        const bad = codes.find((c) => !c.ok);
+        if (bad) {
+          throw new AppError(400, `سطر غير صحيح: «${bad.line.slice(0, 60)}». الصيغة: الكود ~ الخصم (25000 أو 10%) ~ أقل طلب ~ آخر يوم ~ مرة أو متكرر ~ أقصى عدد`);
+        }
+        if (codes.length > 50) throw new AppError(400, 'أقصى عدد 50 كود');
+        v = codes.map((c) => c.line.split('~').map((x) => x.trim()).join(' ~ ')).join('|');
       }
       if (k === 'OFFERS_ITEMS' && v !== '-') {
         const items = parseOfferItems(v);
@@ -7455,5 +7523,5 @@ if (require.main === module) {
 }
 
 module.exports = {
-  s3Sign, webhookValid, s3Request,
+  s3Sign, webhookValid, s3Request, parseAdminCodes,
   appFlags, adminFields, popupSave, popupActivate, popupDuplicate, popupDelete, popupsView, popupFind, dailySummary, waseetInfo, orderStep, orderStage, updateUrlFor, waseetTimeline, noteWaseet, checkLowStock, checkOwnerReport, checkDailyPush, dailyPushMessage, summaryMessage, stockMessage, runBackup, restoreFromShopify, pruneState, recordCrash, checkAbandoned, checkWheelPush, _state: () => state, handleWatch, versionLess, server, normalizePhone, validateOrder, parseFees, CFG, signSession, parseSocialLinks, referralCode, customerFromCode, setEntry, ledgerBalance };
