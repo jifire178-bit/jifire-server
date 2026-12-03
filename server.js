@@ -7092,7 +7092,11 @@ function clientIp(req) {
 /** The app's store from the request: play / ios / direct. */
 function storeOf(req) {
   const s = String(req?.headers?.['x-app-store'] || '').toLowerCase();
-  return s === 'play' || s === 'ios' ? s : 'direct';
+  if (s === 'play' || s === 'ios') return s;
+  // The Google Play build of 4.0.1 went out without its store tag (it says
+  // "direct"), and no direct APK 4.0.1 was ever made: it's the Play one.
+  if (String(req?.headers?.['x-app-version'] || '') === '4.0.1') return 'play';
+  return 'direct';
 }
 
 /** Latest release for one store (Play and App Store can lag behind). */
@@ -7123,7 +7127,7 @@ function versionLess(a, b) {
 
 // Each store gets its own update link (Play / App Store / our download link).
 function updateUrlFor(req) {
-  const store = String(req?.headers?.['x-app-store'] || '').toLowerCase();
+  const store = storeOf(req);
   if (store === 'play') return env('APP_UPDATE_URL_PLAY', 'https://play.google.com/store/apps/details?id=com.fayez.mobile');
   if (store === 'ios') return env('APP_UPDATE_URL_IOS', '') || CFG.app.updateUrl;
   return CFG.app.updateUrl;
@@ -7782,4 +7786,4 @@ if (require.main === module) {
 
 module.exports = {
   s3Sign, webhookValid, s3Request, parseAdminCodes,
-  appFlags, adminFields, popupSave, popupActivate, popupDuplicate, popupDelete, popupsView, popupFind, dailySummary, waseetInfo, orderStep, orderStage, updateUrlFor, waseetTimeline, noteWaseet, checkLowStock, checkOwnerReport, checkDailyPush, dailyPushMessage, summaryMessage, stockMessage, runBackup, restoreFromShopify, pruneState, recordCrash, checkAbandoned, checkWheelPush, checkReferralPush, referralPushMessage, referralPushDue, appMinVersion, _state: () => state, handleWatch, versionLess, server, normalizePhone, validateOrder, parseFees, CFG, signSession, parseSocialLinks, referralCode, customerFromCode, setEntry, ledgerBalance, wheelWeights, wheelPrizes, fixMojibake, hasDelivered, redeemableBalance };
+  appFlags, adminFields, popupSave, popupActivate, popupDuplicate, popupDelete, popupsView, popupFind, dailySummary, waseetInfo, orderStep, orderStage, updateUrlFor, waseetTimeline, noteWaseet, checkLowStock, checkOwnerReport, checkDailyPush, dailyPushMessage, summaryMessage, stockMessage, runBackup, restoreFromShopify, pruneState, recordCrash, checkAbandoned, checkWheelPush, checkReferralPush, referralPushMessage, referralPushDue, appMinVersion, storeOf, _state: () => state, handleWatch, versionLess, server, normalizePhone, validateOrder, parseFees, CFG, signSession, parseSocialLinks, referralCode, customerFromCode, setEntry, ledgerBalance, wheelWeights, wheelPrizes, fixMojibake, hasDelivered, redeemableBalance };
