@@ -88,10 +88,13 @@ const CFG = {
   wheel: {
     enabled: bool('WHEEL_ENABLED', true),
     everyDays: num('WHEEL_EVERY_DAYS', 1),
-    // 1 point = 10 IQD: 50 pts = 500 د.ع … 5000 pts = 50,000 د.ع (grand prize, 1 in 250)
+    // Prizes worth this many points or more only go to customers with a
+    // delivered order (0 = no limit).
+    bigMin: num('WHEEL_BIG_MIN_POINTS', 500),
+    // 1 point = 10 IQD: 50 pts = 500 د.ع … 5000 pts = 50,000 د.ع (grand prize, 1 in 1000)
     prizes: env(
       'WHEEL_PRIZES',
-      '500 د.ع:50:15|حظ أوفر:0:17.2|1,000 د.ع:100:12|حظ أوفر:0:17.2|5,000 د.ع:500:1|500 د.ع:50:15|حظ أوفر:0:17.2|2,000 د.ع:200:5|50,000 د.ع:5000:0.4'
+      '500 د.ع:50:19|حظ أوفر:0:12|1,000 د.ع:100:20|1,500 د.ع:150:6|حظ أوفر:0:12|2,000 د.ع:200:2|500 د.ع:50:19|3,000 د.ع:300:2|حظ أوفر:0:7.4|5,000 د.ع:500:0.5|50,000 د.ع:5000:0.1'
     ),
     // (see below)
     pushEnabled: bool('WHEEL_PUSH_ENABLED', true),
@@ -2521,6 +2524,9 @@ function wheelPublic(ledger) {
     canSpin: !next || Date.parse(next) <= Date.now(),
     nextAt: next && Date.parse(next) > Date.now() ? next : null,
     last: ledger.wheel?.prize ?? null,
+    // Big prizes need a delivered order: the app shows a small note.
+    bigFrom: Number(CFG.wheel.bigMin) > 0 && prizes.some((x) => x.points >= CFG.wheel.bigMin) ? Number(CFG.wheel.bigMin) : 0,
+    bigOk: hasDelivered(ledger),
   };
 }
 
@@ -2555,7 +2561,7 @@ async function buildLoyaltyReport() {
       let L;
       try { L = JSON.parse(c.metafield?.value || 'null'); } catch { L = null; }
       if (!L || !Array.isArray(L.entries)) continue;
-      const who = { name: c.displayName || '', phone: c.defaultPhoneNumber?.phoneNumber || '' };
+      const who = { name: fixMojibake(c.displayName || ''), phone: c.defaultPhoneNumber?.phoneNumber || '' };
       byId[c.id] = who;
       if (L.ref?.by) {
         invited.push({ by: L.ref.by, at: L.ref.at || null, qualified: L.entries.some((e) => e.k === 'welcome' && Number(e.p) > 0), ...who });
@@ -2640,6 +2646,30 @@ async function handleWheel(phone) {
   return wheelPublic(ledger);
 }
 
+// Names saved through a wrong encoding look like «Ø§Ù…...»: read them back as UTF-8.
+const CP1252 = { 0x20ac: 0x80, 0x201a: 0x82, 0x192: 0x83, 0x201e: 0x84, 0x2026: 0x85, 0x2020: 0x86, 0x2021: 0x87, 0x2c6: 0x88, 0x2030: 0x89, 0x160: 0x8a, 0x2039: 0x8b, 0x152: 0x8c, 0x17d: 0x8e, 0x2018: 0x91, 0x2019: 0x92, 0x201c: 0x93, 0x201d: 0x94, 0x2022: 0x95, 0x2013: 0x96, 0x2014: 0x97, 0x2dc: 0x98, 0x2122: 0x99, 0x161: 0x9a, 0x203a: 0x9b, 0x153: 0x9c, 0x17e: 0x9e, 0x178: 0x9f };
+function fixMojibake(t) {
+  if (!/[ØÙÚÛ]/.test(t) || /[\u0600-\u06ff]/.test(t)) return t;
+  const bytes = [];
+  for (const ch of t) {
+    const c = ch.codePointAt(0);
+    if (c < 0x100) bytes.push(c);
+    else if (CP1252[c]) bytes.push(CP1252[c]);
+    else return t;
+  }
+  const out = Buffer.from(bytes).toString('utf8');
+  return out.includes('\ufffd') ? t : out;
+}
+
+// Big prizes (>= bigMin points) only for customers with a delivered order:
+// for everyone else their chance is 0 and the rest share the draw. The slice
+// list itself stays the same, so the wheel in the app still matches.
+function wheelWeights(prizes, delivered) {
+  const min = Number(CFG.wheel.bigMin) || 0;
+  const w = prizes.map((x) => (!delivered && min > 0 && x.points >= min ? 0 : x.weight));
+  return w.some((x) => x > 0) ? w : prizes.map((x) => x.weight);
+}
+
 async function spinWheel(phone) {
   const id = await wheelCustomer(phone);
   return withLoyaltyLock(id, async () => {
@@ -2653,13 +2683,14 @@ async function spinWheel(phone) {
       throw new AppError(429, 'هذا الجهاز لفّ العجلة اليوم بحساب ثاني. لفّة وحدة لكل جهاز باليوم');
     }
     const prizes = wheelPrizes();
-    const total = prizes.reduce((a, x) => a + x.weight, 0);
+    const weights = wheelWeights(prizes, hasDelivered(ledger));
+    const total = weights.reduce((a, x) => a + x, 0);
     // Weighted draw in 1/1,000,000 steps.
     let r = (crypto.randomInt(1_000_000) / 1_000_000) * total;
-    let index = prizes.length - 1;
+    let index = weights.map((x, i) => (x > 0 ? i : -1)).reduce((a, i) => Math.max(a, i), 0);
     for (let i = 0; i < prizes.length; i++) {
-      r -= prizes[i].weight;
-      if (r < 0 && prizes[i].weight > 0) {
+      r -= weights[i];
+      if (r < 0 && weights[i] > 0) {
         index = i;
         break;
       }
@@ -5224,6 +5255,7 @@ const EDITABLE = [
   ['WHEEL_ENABLED', 'عجلة الحظ', false],
   ['WHEEL_EVERY_DAYS', 'عجلة الحظ: كل كم يوم', false],
   ['WHEEL_PRIZES', 'عجلة الحظ: الجوائز', false],
+  ['WHEEL_BIG_MIN_POINTS', 'عجلة الحظ: الجوائز الكبيرة', false],
   ['WHEEL_PUSH_ENABLED', 'عجلة الحظ: إشعار يومي', false],
   ['WHEEL_PUSH_HOUR', 'عجلة الحظ: ساعة الإشعار', false],
   ['ORDERS_PAUSED', 'إيقاف الطلبات', false],
@@ -6097,6 +6129,7 @@ const ADMIN_META = {
   ABANDON_EVERY_DAYS: ['عرض واحد لكل زبون كل (يوم)', 'ولكل جهاز هم'],
   WHEEL_ENABLED: ['تفعيل عجلة الحظ', 'تظهر للزبائن المسجّلين'],
   WHEEL_EVERY_DAYS: ['لفة وحدة كل كم يوم', '1 = كل يوم (تتجدد 12 بالليل بتوقيت بغداد)، 7 = مرة بالأسبوع'],
+  WHEEL_BIG_MIN_POINTS: ['الجوائز الكبيرة بس للي استلم طلب', 'جائزة بهالعدد من النقاط أو أكثر تطلع بس لزبون استلم طلب واحد على الأقل. 500 = جوائز 5,000 و50,000 د.ع. 0 = بدون شرط'],
   WHEEL_PRIZES: ['خانات العجلة والجوائز', 'كل خانة بسطر: الاسم:النقاط:النسبة%'],
   WHEEL_PUSH_ENABLED: ['🔔 إشعار يومي «لفّتك جاهزة»', 'يوصل مرة باليوم للي ما لفّ العجلة، والنص يتغير كل يوم'],
   WHEEL_PUSH_HOUR: ['🕖 ساعة الإشعار (بتوقيت بغداد)', '19 = السابعة مساءً'],
@@ -6186,6 +6219,7 @@ function adminDefaults() {
     ABANDON_EVERY_DAYS: String(CFG.abandon.everyDays),
     WHEEL_ENABLED: String(CFG.wheel.enabled),
     WHEEL_EVERY_DAYS: String(CFG.wheel.everyDays),
+    WHEEL_BIG_MIN_POINTS: String(CFG.wheel.bigMin),
     WHEEL_PRIZES: CFG.wheel.prizes.split('|').join('\n'),
     WHEEL_PUSH_ENABLED: String(CFG.wheel.pushEnabled),
     WHEEL_PUSH_HOUR: String(CFG.wheel.pushHour),
@@ -7631,4 +7665,4 @@ if (require.main === module) {
 
 module.exports = {
   s3Sign, webhookValid, s3Request, parseAdminCodes,
-  appFlags, adminFields, popupSave, popupActivate, popupDuplicate, popupDelete, popupsView, popupFind, dailySummary, waseetInfo, orderStep, orderStage, updateUrlFor, waseetTimeline, noteWaseet, checkLowStock, checkOwnerReport, checkDailyPush, dailyPushMessage, summaryMessage, stockMessage, runBackup, restoreFromShopify, pruneState, recordCrash, checkAbandoned, checkWheelPush, _state: () => state, handleWatch, versionLess, server, normalizePhone, validateOrder, parseFees, CFG, signSession, parseSocialLinks, referralCode, customerFromCode, setEntry, ledgerBalance };
+  appFlags, adminFields, popupSave, popupActivate, popupDuplicate, popupDelete, popupsView, popupFind, dailySummary, waseetInfo, orderStep, orderStage, updateUrlFor, waseetTimeline, noteWaseet, checkLowStock, checkOwnerReport, checkDailyPush, dailyPushMessage, summaryMessage, stockMessage, runBackup, restoreFromShopify, pruneState, recordCrash, checkAbandoned, checkWheelPush, _state: () => state, handleWatch, versionLess, server, normalizePhone, validateOrder, parseFees, CFG, signSession, parseSocialLinks, referralCode, customerFromCode, setEntry, ledgerBalance, wheelWeights, wheelPrizes, fixMojibake, hasDelivered, redeemableBalance };
