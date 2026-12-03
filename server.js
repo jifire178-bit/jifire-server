@@ -7171,6 +7171,9 @@ function updateNoticeTime(min) {
 }
 
 function withUpdatePromo(req, kind, data) {
+  // No "حدّث التطبيق" banner on the home carousel (the owner removed it);
+  // old versions still get the full update screen.
+  if (kind === 'banners') return data;
   const min = appMinVersion(storeOf(req));
   if (!min || !appStatus(req).forceUpdate) return data;
   const link = { type: 'url', url: updateUrlFor(req) };
