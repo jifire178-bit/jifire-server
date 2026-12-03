@@ -861,6 +861,11 @@ async function evaluateDiscount(code, priced, order) {
   if (d.appliesOncePerCustomer && phone && state.discountUses?.[`${code.toLowerCase()}|${phone}`]) {
     throw new AppError(400, 'استخدمت هذا الكود من قبل');
   }
+  // Used on the website (Shopify checkout) with this phone: once is once,
+  // whichever door the customer comes through.
+  if (d.appliesOncePerCustomer && phone && await codeUsedInShop(code, phone)) {
+    throw new AppError(400, 'استخدمت هذا الكود من قبل');
+  }
   // Same phone, another number/account: still once.
   const dev = order?._device || currentDevice();
   if (d.appliesOncePerCustomer && dev && state.discountDevices?.[`${code.toLowerCase()}|${dev}`]) {
@@ -3801,6 +3806,38 @@ function saveKnownCustomers() {
 setInterval(saveKnownCustomers, 60e3).unref();
 process.on('exit', saveKnownCustomers);
 setInterval(() => { for (const [k, v] of customerCache) if (Date.now() - v.at > CUSTOMER_TTL) customerCache.delete(k); }, 5 * 60e3).unref();
+// Has this phone's Shopify customer an order (website or app) with this code?
+// Remembered 10 min (a checkout asks twice: «تطبيق» and «تأكيد»). If Shopify
+// cannot answer, the order is not blocked (our own phone/device marks still
+// apply).
+const CODE_ORDERS_QUERY = `query($q: String!) { orders(first: 1, query: $q) { nodes { id } } }`;
+const codeUseCache = new Map();
+async function codeUsedInShop(code, phone) {
+  const key = `${String(code).toLowerCase()}|${phone}`;
+  const hit = codeUseCache.get(key);
+  if (hit && Date.now() - hit.at < 10 * 60e3) return hit.used;
+  if (codeUseCache.size > 5000) codeUseCache.clear();
+  try {
+    const c = await customerByPhone(phone);
+    const id = String(c?.id || '').split('/').pop();
+    let used = false;
+    if (/^\d+$/.test(id) && /^[\w-]{1,60}$/.test(code)) {
+      const r = await admin(CODE_ORDERS_QUERY, { q: `customer_id:${id} AND discount_code:${code}` });
+      used = (r.orders?.nodes || []).length > 0;
+    }
+    codeUseCache.set(key, { at: Date.now(), used });
+    if (used) {
+      state.discountUses = state.discountUses || {};
+      state.discountUses[key] = Date.now();
+      saveState();
+    }
+    return used;
+  } catch (e) {
+    log('code use lookup', String(e.message || e).slice(0, 160));
+    return false;
+  }
+}
+
 async function customerByPhone(phone) {
   if (!phone) return null;
   const hit = customerCache.get(phone);
