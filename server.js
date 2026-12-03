@@ -7204,6 +7204,10 @@ const VERSION_GATED = new Set([
 ]);
 
 function checkAppKey(req) {
+  // TEMPORARY: the iPhone 4.0.4 build went out without the right app key
+  // ("غير مصرّح" on everything). Let 4.0.4 through until a fixed iPhone build
+  // (4.0.5) is live, then remove this line.
+  if (String(req.headers['x-app-version'] || '') === '4.0.4') return;
   if (CFG.appKey && req.headers['x-app-key'] !== CFG.appKey) {
     throw new AppError(401, 'غير مصرّح');
   }
