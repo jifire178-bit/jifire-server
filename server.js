@@ -5356,6 +5356,7 @@ const EDITABLE = [
   ['EMERGENCY_MAINT_MESSAGE', 'رسالة الصيانة', false],
   ['EMERGENCY_KEYLESS_VERSIONS', 'نسخ مسموحة بدون مفتاح', false],
   ['EMERGENCY_UPDATE_BANNER', 'بنر حدّث التطبيق', false],
+  ['EMERGENCY_KEYLESS_FORCE_UPDATE', 'إجبار تحديث النسخ بدون مفتاح', false],
   ['ORDERS_PAUSED', 'إيقاف الطلبات', false],
   ['ORDERS_PAUSED_MESSAGE', 'رسالة إيقاف الطلبات', false],
   ['APP_NOTICE', 'رسالة أعلى التطبيق', false],
@@ -6184,6 +6185,7 @@ const ADMIN_META = {
   EMERGENCY_MAINT_DIRECT: ['🛠️ صيانة النسخة المباشرة (APK)', 'مفعّل = النسخة المنزّلة من رابطنا تطلع لها شاشة الصيانة. ملاحظة: نسخة آيفون مبنية بدون علامة المتجر تُحسب هنا'],
   EMERGENCY_MAINT_MESSAGE: ['📝 رسالة شاشة الصيانة', 'فارغ = «التطبيق تحت الصيانة حالياً وراح يرجع قريباً. تقدر تطلب من موقعنا jifirephone.com»'],
   EMERGENCY_KEYLESS_VERSIONS: ['🔑 نسخ تشتغل بدون مفتاح التطبيق', 'لنسخة طلعت بمفتاح غلط («غير مصرّح»). اكتب رقمها، وأكثر من نسخة بفاصلة: 4.0.4, 4.0.5. اكتب - حتى تمسحها بعد ما تنزل النسخة المصلّحة'],
+  EMERGENCY_KEYLESS_FORCE_UPDATE: ['⬆️ إجبار تحديث النسخ اللي بدون مفتاح', 'مفعّل = النسخ المكتوبة بخانة «نسخ تشتغل بدون مفتاح» واللي مفتاحها غلط تطلع لها شاشة «تحديث مطلوب» برابط App Store. فعّله بس بعد ما تنزل النسخة المصلّحة وتجرّبها'],
   EMERGENCY_UPDATE_BANNER: ['🖼️ بنر «حدّث التطبيق» بالرئيسية', 'مفعّل = النسخ القديمة يطلع لها بنر التحديث بالكاروسيل. طفّيه حتى تخفيه'],
   ORDERS_PAUSED: ['⛔ إيقاف استقبال الطلبات (طوارئ)', 'مفعّل = التطبيق ما يقبل أي طلب جديد ويطلع للزبون رسالة'],
   ORDERS_PAUSED_MESSAGE: ['رسالة إيقاف الطلبات', 'فارغ = «استقبال الطلبات متوقف مؤقتاً، نرجع قريباً»'],
@@ -6314,6 +6316,7 @@ function adminDefaults() {
     EMERGENCY_MAINT_MESSAGE: MAINT_DEFAULT_MSG,
     EMERGENCY_KEYLESS_VERSIONS: keylessVersions().join(', ') || '-',
     EMERGENCY_UPDATE_BANNER: String(bool('EMERGENCY_UPDATE_BANNER', true)),
+    EMERGENCY_KEYLESS_FORCE_UPDATE: 'false',
     ORDERS_PAUSED: 'false',
     PIN_ENABLED: 'true',
     APP_NOTICE_COLOR: 'أحمر',
@@ -6359,7 +6362,7 @@ function adminFields() {
     const g = ADMIN_GROUPS.find((x) => x.test(k));
     const meta = ADMIN_META[k] || [label.replace(/^النقاط: /, ''), ''];
     const cur = process.env[k] || '';
-    const type = k === 'FIREBASE_SERVICE_ACCOUNT' ? 'file' : /_ENABLED$|^TIER_VIP_FREE_DELIVERY$|^FEATURE_|^ORDERS_PAUSED$|^APP_NOTICE_MOVING$|^EMERGENCY_(MAINT_(IOS|PLAY|DIRECT)|UPDATE_BANNER)$/.test(k) ? 'bool' : 'text';
+    const type = k === 'FIREBASE_SERVICE_ACCOUNT' ? 'file' : /_ENABLED$|^TIER_VIP_FREE_DELIVERY$|^FEATURE_|^ORDERS_PAUSED$|^APP_NOTICE_MOVING$|^EMERGENCY_(MAINT_(IOS|PLAY|DIRECT)|UPDATE_BANNER|KEYLESS_FORCE_UPDATE)$/.test(k) ? 'bool' : 'text';
     const row = {
       key: k,
       group: g ? g.id : 'app',
@@ -7188,6 +7191,16 @@ function checkAppVersion(req) {
   // for builds with a wrong key: this runs before the key check).
   if (inMaintenance(req)) {
     throw new AppError(426, `${env('EMERGENCY_MAINT_MESSAGE') || MAINT_DEFAULT_MSG}\n${updateUrlFor(req)}`);
+  }
+  // A broken build (listed as keyless, sends a wrong key) once its fixed build
+  // is out: send it to the App Store. Those builds may not say they're iPhone.
+  if (
+    bool('EMERGENCY_KEYLESS_FORCE_UPDATE', false) &&
+    (!CFG.appKey || req.headers['x-app-key'] !== CFG.appKey) &&
+    keylessVersions().includes(String(req.headers['x-app-version'] || '').trim())
+  ) {
+    const url = env('APP_UPDATE_URL_IOS', '') || updateUrlFor(req);
+    throw new AppError(426, `${CFG.app.updateMessage}\n${url}`);
   }
   if (!appMinVersion(storeOf(req))) return;
   if (appStatus(req).forceUpdate) {
